@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121316">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>價格追蹤</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#121316;color:#F2F3F5;font:15px/1.5 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
+#app{max-width:520px;margin:0 auto;padding:20px 16px 96px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:24px;margin:0}h2{font-size:17px;margin:0}
+a{color:inherit;text-decoration:none}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid #3A3E47;border-radius:12px;background:#1C1E23;padding:0 14px;cursor:pointer}
+button.primary{background:#FF8A80;color:#121316;border:0;font-weight:700}
+input,select{width:100%;height:44px;border:0;border-radius:10px;background:#2A2D34;padding:0 12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A6ABB5}
+.muted{color:#A6ABB5;font-size:13px}
+.card{background:#1C1E23;border-radius:16px;padding:14px}
+.col{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:12px;align-items:center}
+.between{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.grow{flex:1;min-width:0}
+.cover{position:relative;flex:none;width:76px;height:76px}
+.cover>img.art,.ph{width:100%;height:100%;object-fit:cover;border-radius:12px;background:#2A2D34;display:block}
+.thumb{position:relative;flex:none;width:112px;aspect-ratio:16/9}
+.ns2{position:absolute;top:4px;right:4px;width:30px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
+.price{font-size:19px;font-weight:700}.sale{color:#FF8A80}
+.old{text-decoration:line-through;color:#A6ABB5;font-size:12px}
+.tag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:0 7px;background:#FF8A80;color:#121316}
+.tag.low{background:#FFC857}.tag.zh{background:#7DB7FF}
+.tabs{display:flex;gap:8px}.tabs button{flex:1;padding:0 4px}
+.tabs button.on{background:#7DB7FF;color:#121316;border:0;font-weight:700}
+.heart{border:0;background:none;width:44px;padding:0;font-size:24px;color:#6B707A}.heart.on{color:#FF8A80}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.grid3 .cover{width:100%;height:auto;aspect-ratio:1}
+.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.intro{white-space:pre-line;font-size:14px;margin:0}
+.intro.short{max-height:7.5em;overflow:hidden}
+nav{position:fixed;left:0;right:0;bottom:0;background:#121316;border-top:1px solid #2A2D34;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;max-width:130px;text-align:center;padding:16px 0;color:#A6ABB5;font-size:14px}
+nav a.on{color:#FF8A80;font-weight:700}
+#toast{position:fixed;left:16px;right:16px;bottom:80px;max-width:488px;margin:0 auto;background:#F2F3F5;color:#121316;border-radius:12px;padding:12px 16px;display:none}
+</style>
+</head>
+<body>
+<div id="app">載入中…</div>
+<nav id="nav" hidden></nav>
+<div id="toast" role="status"></div>
+<script src="config.js"></script>
+<script>
+"use strict";
+const NAMES={TW:"台灣",JP:"日本",HK:"香港"};
+const ZONES={TW:"Asia/Taipei",JP:"Asia/Tokyo",HK:"Asia/Hong_Kong"};
+const BASE=(window.CONFIG?.SUPABASE_URL||"").trim().replace(/\/+$/,"");
+const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
+const DEFAULTS={currency:"TWD",home:"TW",countries:["TW","JP","HK"]};
+let session=load("session"), data=null;
+const ui={search:"",hot:"switch2",tab:"info",open:"",range:30,allCountries:false,more:false,buying:false};
+
+function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
+function save(k,v){try{v?localStorage.setItem(k,JSON.stringify(v)):localStorage.removeItem(k)}catch(e){}}
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=s=>document.querySelector(s);
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display="none",4000)}
+
+/* ---------- Supabase ---------- */
+async function auth(type,body){
+  const r=await fetch(`${BASE}/auth/v1/token?grant_type=${type}`,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.msg||j.error_description||j.message||`登入失敗（${r.status}）`);e.status=r.status;throw e}
+  session={access:j.access_token,refresh:j.refresh_token,email:j.user?.email,expires:Date.now()+(j.expires_in-60)*1000};
+  save("session",session);
+}
+async function api(path,method="GET",body){
+  if(Date.now()>session.expires){
+    try{await auth("refresh_token",{refresh_token:session.refresh})}
+    catch(e){if(e.status>=400&&e.status<500)logout();throw e}
+  }
+  const r=await fetch(`${BASE}/rest/v1/${path}`,{method,body:body?JSON.stringify(body):undefined,
+    headers:{apikey:KEY,Authorization:`Bearer ${session.access}`,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=representation"}});
+  const t=await r.text();
+  if(!r.ok)throw new Error(`資料庫錯誤 ${r.status}：${t.slice(0,150)}`);
+  return t?JSON.parse(t):[];
+}
+async function all(path){ // 分頁讀取，避免超過單次上限
+  let out=[];
+  for(let from=0;;from+=1000){const p=await api(`${path}&limit=1000&offset=${from}`);out=out.concat(p);if(p.length<1000)return out}
+}
+function logout(){session=null;data=null;save("session",null);render()}
+
+async function loadData(){
+  const [games,prices,popular,fav,bought,settings,rates]=await Promise.all([
+    all("game?select=*&order=name"),all("price?select=*&order=day.asc,country,nsuid"),api("popular?select=*"),
+    api("favorite?select=jp_nsuid"),all("purchase?select=*&order=bought_on.desc,id.desc"),api("settings?select=data"),
+    fetch("https://open.er-api.com/v6/latest/TWD").then(r=>r.json()).then(j=>j.rates).catch(()=>null)]);
+  data={games,prices,popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,fav:new Set(fav.map(f=>f.jp_nsuid)),bought,
+        set:{...DEFAULTS,...settings[0]?.data},rates};
+}
+
+/* ---------- 價格 ---------- */
+const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Taipei"});
+const daysAgo=n=>new Date(Date.parse(today())-n*864e5).toISOString().slice(0,10);
+const eff=r=>Number(r.sale??r.regular);
+function history(g,c){return data.prices.filter(p=>p.country===c&&p.nsuid===g.nsuid[c])}
+function current(g,c){
+  const h=history(g,c); if(!h.length)return null;
+  let r=h[h.length-1];
+  if(r.sale!=null&&r.sale_end&&Date.parse(r.sale_end)<Date.now())r={...r,sale:null,sale_end:null}; // 特價已結束、尚未重抓
+  const from=daysAgo(730), before=h.filter(p=>p.day<from).pop();
+  const win=h.filter(p=>p.day>=from).concat(before?[before]:[]).map(eff);
+  const low=Math.min(...win,eff(r)), high=Math.max(...win,eff(r));
+  return {...r,now:eff(r),low,isLow:eff(r)<=low&&low<high,off:r.sale==null?0:Math.round((1-r.sale/r.regular)*100)};
+}
+function convert(v,from){
+  const to=data.set.currency;
+  if(from===to)return v;
+  const rt=data.rates; if(!rt||!rt[from]||!rt[to])return null;
+  return v/rt[from]*rt[to];
+}
+const num=(v,cur)=>Number(v).toLocaleString("en-US",{maximumFractionDigits:["TWD","JPY"].includes(cur)?0:2});
+const PRE={TWD:"NT$",JPY:"JPY ",HKD:"HK$",USD:"US$"};
+const money=(v,cur)=>(PRE[cur]||cur+" ")+num(v,cur);
+function shown(v,cur){const x=convert(v,cur),to=data.set.currency;return x==null?money(v,cur):(cur===to?"":"約 ")+money(x,to)}
+function offers(g){ // 使用者選的國家，便宜到貴
+  return data.set.countries.map(c=>({c,p:current(g,c)})).filter(o=>o.p)
+    .sort((a,b)=>(convert(a.p.now,a.p.currency)??1e12)-(convert(b.p.now,b.p.currency)??1e12));
+}
+const when=iso=>new Intl.DateTimeFormat("zh-TW",{timeZone:ZONES[data.set.home],month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(iso));
+
+/* ---------- 共用元件 ---------- */
+const title=g=>g.info?.name_zh||g.name;
+const isNs2=g=>g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||!!data.popular?.switch2?.some(x=>x.nsuid===g.jp_nsuid);
+const img=(src,cls="art")=>src&&/^https:\/\//.test(src)?`<img class="${cls}" src="${esc(src)}" alt="" loading="lazy">`:`<div class="ph"></div>`;
+const badge=on=>on?`<img class="ns2" src="switch2.png" alt="Switch 2">`:"";
+const cover=(src,ns2)=>`<div class="cover">${img(src)}${badge(ns2)}</div>`;
+const art=g=>g.info?.cover||g.info?.screenshots?.[0];
+const heart=g=>`<button class="heart ${data.fav.has(g.jp_nsuid)?"on":""}" data-act="fav" data-id="${esc(g.jp_nsuid)}" aria-label="喜愛" aria-pressed="${data.fav.has(g.jp_nsuid)}">${data.fav.has(g.jp_nsuid)?"♥":"♡"}</button>`;
+function gameRow(g){
+  const o=offers(g)[0];
+  const price=o?`<div class="row"><span class="price ${o.p.sale!=null?"sale":""}">${shown(o.p.now,o.p.currency)}</span>
+    ${o.p.sale!=null?`<span class="old">${shown(o.p.regular,o.p.currency)}</span><span class="tag">↓${o.p.off}%</span>`:""}</div>
+    <div class="muted">${NAMES[o.c]}最低 ${o.p.isLow?'<span class="tag low">史低</span>':""}</div>`:`<div class="muted">尚無價格</div>`;
+  return `<div class="card row"><a class="row grow" href="#/game/${esc(g.jp_nsuid)}">${cover(art(g),isNs2(g))}
+    <div class="grow"><b class="clamp">${esc(title(g))}</b>${price}</div></a>${heart(g)}</div>`;
+}
+const list=(games,empty)=>games.length?games.map(gameRow).join(""):`<div class="card muted">${empty}</div>`;
+const lows=()=>data.games.filter(g=>offers(g).some(o=>o.p.isLow));
+const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
+const hotName=x=>x.title_zh||x.title;
+function hotLink(x,inner){const g=data.games.find(g=>g.jp_nsuid===x.nsuid);
+  return g?`<a href="#/game/${esc(g.jp_nsuid)}">${inner}</a>`:`<a href="#" data-act="untracked">${inner}</a>`}
+const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
+const hotSource=()=>data.popular?.source==="EU"?"歐洲 eShop 下載排名":"日本 eShop 下載排行";
+
+const REL={new:"新上架",upcoming:"即將發售"};
+function relRow(x){
+  const g=x.nsuid&&data.games.find(g=>g.nsuid.TW===x.nsuid);
+  const price=x.price==null?"":x.sale!=null?`<span class="sale"><b>${shown(x.sale,x.currency)}</b></span> <span class="old">${shown(x.price,x.currency)}</span>`:`<b>${shown(x.price,x.currency)}</b>`;
+  const inner=`<div class="row"><div class="thumb">${img(x.image)}${badge(x.ns2)}</div><div class="grow"><b class="clamp">${esc(x.title)}</b>
+    <div class="muted">${esc(x.date.replace(/-/g,"/"))}${x.publisher?" · "+esc(x.publisher):""}</div><div>${price}</div></div></div>`;
+  return `<div class="card">${g?`<a href="#/game/${esc(g.jp_nsuid)}">${inner}</a>`:`<a href="#" data-act="untracked">${inner}</a>`}</div>`;
+}
+const relList=(key,n)=>(data.releases?.[key]||[]).slice(0,n).map(relRow).join("")||'<div class="card muted">還沒有資料，等下一次每日更新</div>';
+const relBlock=key=>`<div class="between"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
+const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]}</h1><div class="muted">台灣任天堂發售時間表 · 共 ${(data.releases?.[key]||[]).length} 筆</div>${relList(key,50)}`;
+
+/* ---------- 畫面 ---------- */
+const views={
+  home(){
+    const q=ui.search.trim().toLowerCase();
+    if(q)return searchBox()+list(data.games.filter(g=>[g.name,g.info?.name_zh,g.info?.name_ja].join(" ").toLowerCase().includes(q)),"追蹤清單裡沒有這款遊戲");
+    const hot=(data.popular?.[ui.hot]||[]).slice(0,3), favs=data.games.filter(g=>data.fav.has(g.jp_nsuid));
+    return `${searchBox()}
+    <div class="between"><h2>史低遊戲</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
+    ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
+    <div class="between"><h2>熱門遊戲</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
+    <div class="muted">${hotSource()}</div>${hotTabs()}
+    <div class="grid3">${hot.map(x=>hotLink(x,`${cover(x.image,ui.hot==="switch2")}<div class="clamp" style="font-size:13px;font-weight:700">${x.rank}. ${esc(hotName(x))}</div><div class="muted">${hotPrice(x)}</div>`)).join("")}</div>
+    ${relBlock("new")}${relBlock("upcoming")}
+    <h2>喜愛的遊戲</h2>${list(favs,"還沒有喜愛的遊戲，點愛心加入")}`;
+  },
+  new(){return relPage("new")},
+  upcoming(){return relPage("upcoming")},
+  lows(){return `<h1>史低遊戲</h1>${list(lows(),"目前沒有史低遊戲")}`},
+  popular(){
+    const l=data.popular?.[ui.hot]||[];
+    return `<h1>熱門遊戲</h1><div class="muted">${hotSource()} · 共 ${l.length} 筆</div>${hotTabs()}
+    ${l.map(x=>`<div class="card">${hotLink(x,`<div class="row"><b style="width:24px;color:#FFC857">${x.rank}</b>${cover(x.image,ui.hot==="switch2")}<div class="grow"><b class="clamp">${esc(hotName(x))}</b><div>${hotPrice(x)}</div></div></div>`)}</div>`).join("")}`;
+  },
+  favorites(){const f=data.games.filter(g=>data.fav.has(g.jp_nsuid));return `<h1>喜愛的遊戲</h1><div class="muted">共 ${f.length} 款</div>${list(f,"還沒有喜愛的遊戲")}`},
+  purchased(){
+    return `<h1>已購買</h1><div class="muted">共 ${data.bought.length} 筆</div>${data.bought.map(b=>{const g=data.games.find(g=>g.jp_nsuid===b.jp_nsuid);
+      return `<div class="card row">${cover(g&&art(g),g&&isNs2(g))}<div class="grow"><b class="clamp">${esc(b.name)}</b>
+      <div class="muted">${esc(b.bought_on)} · ${esc(NAMES[b.country]||b.country)}</div><div class="price">${money(b.price,b.currency)}</div>
+      ${b.note?`<div class="muted">備註：${esc(b.note)}</div>`:""}</div><button data-act="unbuy" data-id="${b.id}">刪除</button></div>`}).join("")
+      ||'<div class="card muted">還沒有紀錄。到遊戲頁點「加入已購買」</div>'}`;
+  },
+  settings(){
+    const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
+    return `<h1>設定</h1><div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
+    <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
+    <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
+    <h2>要比價的國家（可複選）</h2>${Object.entries(NAMES).map(([c,l])=>`<div class="card between"><span>${l}</span><input type="checkbox" aria-label="${l}" style="width:24px;height:24px" data-country="${c}" ${s.countries.includes(c)?"checked":""}></div>`).join("")}
+    ${data.rates?'<div class="muted">匯率來源：open.er-api.com，僅供參考</div>':'<div class="muted">目前讀不到匯率，價格顯示當地幣別</div>'}`;
+  },
+  developer(name){return `<h1>${esc(name)}</h1><div class="muted">追蹤清單中的遊戲</div>${list(data.games.filter(g=>g.info?.publisher===name),"沒有其他遊戲")}`},
+  game(id){
+    const g=data.games.find(g=>g.jp_nsuid===id); if(!g)return "<h1>找不到遊戲</h1>";
+    const i=g.info||{}, os=offers(g), visible=ui.allCountries?os:os.slice(0,3);
+    const zh=c=>{const l=c==="JP"?i.languages:i.languages_hk; if(!l)return ""; const s=l.join(" ");
+      return /zh_TW|繁/.test(s)?"繁中":/zh_CN|簡|简/.test(s)?"簡中":""}; // 台灣沿用香港資料
+    const hero=art(g);
+    return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
+    <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px">':""}</div>
+    <h1>${esc(title(g))}</h1>
+    <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button><button class="grow primary" data-act="buy">加入已購買</button></div>
+    ${ui.buying?buyForm(g,os):""}
+    <h2>各國價格</h2>
+    ${visible.map(({c,p})=>`<div class="card col"><a href="#" data-act="open" data-v="${c}" class="between" aria-expanded="${ui.open===c}">
+      <div><b>${NAMES[c]}</b> ${zh(c)?`<span class="tag zh">${zh(c)}</span>`:""} ${p.isLow?'<span class="tag low">史低</span>':""}
+      <div class="muted">${p.sale!=null&&p.sale_end?"特價至 "+when(p.sale_end):"原價販售"}</div></div>
+      <div style="text-align:right"><div class="price ${p.sale!=null?"sale":""}">${shown(p.now,p.currency)}</div>
+      <div class="muted">${p.sale!=null?`${p.currency} ${num(p.now,p.currency)} · ↓${p.off}% <span class="old">${num(p.regular,p.currency)}</span>`:`${p.currency} ${num(p.now,p.currency)}`}</div></div></a>
+      ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">你選的國家目前沒有價格</div>'}
+    ${os.length>3?`<button data-act="all">${ui.allCountries?"收合":`查看所有國家（${os.length}）`}</button>`:""}
+    <div class="tabs">${[["info","資訊"],["dlc","追加內容"],["media","影音"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
+    ${tabs[ui.tab](i)}`;
+  }
+};
+const tabs={
+  info(i){
+    const intro=i.intro_zh||[i.intro_ja,i.intro_en].filter(Boolean).join("\n\n");
+    const row=(k,v)=>`<div class="between" style="padding:6px 0;align-items:flex-start"><span class="muted" style="flex:none">${k}</span><span style="text-align:right">${v||"未提供"}</span></div>`;
+    const LANG={ja:"日文",en:"英文",en_US:"英文",fr:"法文",de:"德文",it:"義大利文",es:"西班牙文",ko:"韓文",ru:"俄文",zh_CN:"簡體中文",zh_TW:"繁體中文"};
+    const langs=i.languages_hk||[...new Set((i.languages||[]).map(x=>LANG[x]||x))];
+    return `${intro?`<div class="card col"><h2>遊戲介紹</h2><p class="intro ${ui.more?"":"short"}">${esc(intro)}</p><button data-act="more">${ui.more?"收合":"顯示全部"}</button></div>`:""}
+    <div class="card">${row("上市日期",esc(i.release_date))}
+    ${row("開發 / 發行商",i.publisher?`<a style="color:#7DB7FF" href="#/developer/${encodeURIComponent(i.publisher)}">${esc(i.publisher)} ›</a>`:"")}
+    ${row("中文名稱",esc(i.name_zh))}${row("日文名稱",esc(i.name_ja))}
+    ${row("支援語言",esc(langs.join("、")))}${row("遊玩人數",i.players?.length?esc(i.players.join("、"))+" 人":"")}</div>`;
+  },
+  dlc(i){return i.dlc?.length?i.dlc.map(d=>`<div class="card between"><span class="grow">${esc(d.name||d.id)}</span><span>${esc(d.price_hk||"")}</span></div>`).join("")+'<div class="muted">價格為香港區</div>':'<div class="card muted">沒有追加內容資料</div>'},
+  media(i){return (i.screenshots||[]).map(s=>img(s,"art").replace('class="art"','style="width:100%;border-radius:12px"')).join("")||'<div class="card muted">沒有圖片資料（影片尚未支援）</div>'}
+};
+function searchBox(){return `<h1>價格追蹤</h1><input id="search" type="search" placeholder="搜尋追蹤中的遊戲" aria-label="搜尋遊戲" value="${esc(ui.search)}">`}
+function chart(g,c,p){
+  const h=history(g,c), from=Date.parse(daysAgo(ui.range)), to=Date.parse(today());
+  const before=h.filter(r=>Date.parse(r.day)<=from).pop();
+  const pts=(before?[{t:from,v:eff(before)}]:[]).concat(h.filter(r=>Date.parse(r.day)>from).map(r=>({t:Date.parse(r.day),v:eff(r)})));
+  pts.push({t:to,v:p.now});
+  const start=pts[0].t, max=Math.max(...pts.map(q=>q.v)), min=Math.min(...pts.map(q=>q.v));
+  const x=t=>to===start?300:8+(t-start)/(to-start)*304, y=v=>max===min?55:16+(max-v)/(max-min)*78;
+  let d=`M${to===start?8:x(start)} ${y(pts[0].v)}`;
+  pts.slice(1).forEach(q=>d+=` H${x(q.t)} V${y(q.v)}`);
+  return `<div class="tabs">${[[30,"30 天"],[183,"6 個月"],[365,"1 年"],[730,"2 年"]].map(([v,l])=>`<button class="${ui.range===v?"on":""}" data-act="range" data-v="${v}">${l}</button>`).join("")}</div>
+  <svg viewBox="0 0 320 110" style="width:100%" role="img" aria-label="價格曲線，最低 ${num(min,p.currency)}，最高 ${num(max,p.currency)} ${p.currency}">
+  <path d="${d}" fill="none" stroke="#7DB7FF" stroke-width="3"/><circle cx="${x(to)}" cy="${y(p.now)}" r="5" fill="#FFC857"/></svg>
+  <div class="between muted"><span>${new Date(start).toISOString().slice(0,10)}</span><span>${today()}</span></div>
+  <div class="between"><span class="muted">近兩年收錄最低</span><b>${money(p.low,p.currency)}</b></div>
+  <div class="muted">曲線與最低價以當地幣別計算；紀錄從 ${h[0].day} 開始</div>`;
+}
+function buyForm(g,os){
+  const o=os[0];
+  return `<form class="card col" id="buy"><h2>加入已購買</h2>
+  <label>購買日期<input name="bought_on" type="date" required value="${today()}"></label>
+  <label>國家<select name="country">${Object.entries(NAMES).map(([c,l])=>`<option value="${c}" ${o?.c===c?"selected":""}>${l}</option>`).join("")}</select></label>
+  <label>價格（所選國家的當地幣別）<input name="price" type="number" step="0.01" min="0" required value="${o?o.p.now:""}"></label>
+  <label>備註<input name="note" maxlength="200"></label>
+  <button class="primary">儲存</button></form>`;
+}
+
+/* ---------- 路由與事件 ---------- */
+let lastRoute="";
+function render(){
+  const app=$("#app"), nav=$("#nav");
+  if(!BASE||/xxxx/.test(BASE+KEY)){app.innerHTML='<h1>還沒設定</h1><p>請在 config.js 填入 Project URL 和 Publishable key。</p>';return}
+  if(!/^(sb_publishable_|eyJ)/.test(KEY)){app.innerHTML='<h1>金鑰種類不對</h1><p>config.js 只能放 <b>Publishable key</b>。如果放的是 secret key，請到 Supabase 刪除那把金鑰並換一把。</p>';return}
+  if(!session){nav.hidden=true;app.innerHTML=`<h1>價格追蹤</h1><form class="col" id="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>密碼<input name="password" type="password" required autocomplete="current-password"></label><button class="primary">登入</button></form>`;return}
+  if(!data){app.textContent="載入中…";return}
+  const [,page="home",arg=""]=location.hash.split("/");
+  const route=page+"/"+arg;
+  if(route!==lastRoute){lastRoute=route;Object.assign(ui,{tab:"info",open:"",allCountries:false,more:false,buying:false});scrollTo(0,0)}
+  app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg));
+  nav.hidden=false;
+  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${l}</a>`).join("");
+}
+async function start(){
+  render(); if(!session||!BASE)return;
+  try{await loadData();render()}
+  catch(e){$("#app").innerHTML=`<h1>讀取失敗</h1><p>${esc(e.message)}</p><button data-act="reload">重試</button> <button data-act="logout">登出</button>`}
+}
+async function saveSettings(){await api("settings?on_conflict=user_id","POST",{data:data.set})}
+document.addEventListener("click",async ev=>{
+  const el=ev.target.closest("[data-act]"); if(!el)return;
+  const {act,v,id}=el.dataset;
+  if(el.tagName==="A")ev.preventDefault();
+  try{
+    if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
+    else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
+    else if(act==="more")ui.more=!ui.more; else if(act==="buy")ui.buying=!ui.buying;
+    else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
+    else if(act==="reload")return start(); else if(act==="logout")return logout();
+    else if(act==="untracked")return toast("這款還沒加入追蹤清單。用 add.py 加入後，隔天就看得到詳細資料。");
+    else if(act==="fav"){
+      if(data.fav.has(id)){await api(`favorite?jp_nsuid=eq.${encodeURIComponent(id)}`,"DELETE");data.fav.delete(id)}
+      else{await api("favorite","POST",{jp_nsuid:id});data.fav.add(id)}
+    }else if(act==="unbuy"){
+      if(!confirm("要刪除這筆購買紀錄嗎？"))return;
+      await api(`purchase?id=eq.${+id}`,"DELETE");data.bought=data.bought.filter(b=>b.id!==+id);
+    }
+    render();
+  }catch(e){toast(e.message)}
+});
+document.addEventListener("submit",async ev=>{
+  ev.preventDefault();
+  const f=ev.target, v=Object.fromEntries(new FormData(f)), btn=f.querySelector("button");
+  btn.disabled=true;
+  try{
+    if(f.id==="login"){await auth("password",v);location.hash="#/home";await start()}
+    else{
+      const g=data.games.find(g=>g.jp_nsuid===lastRoute.split("/")[1]);
+      const row={...v,price:+v.price,currency:{TW:"TWD",JP:"JPY",HK:"HKD"}[v.country],jp_nsuid:g.jp_nsuid,name:title(g)};
+      const [saved]=await api("purchase","POST",row);
+      data.bought.unshift(saved);data.bought.sort((a,b)=>b.bought_on.localeCompare(a.bought_on));
+      ui.buying=false;render();toast("已加入已購買");
+    }
+  }catch(e){toast(e.message);btn.disabled=false}
+});
+document.addEventListener("change",async ev=>{
+  const t=ev.target;
+  if(!t.dataset.set&&!t.dataset.country)return;
+  if(t.dataset.set)data.set[t.dataset.set]=t.value;
+  else{
+    const s=new Set(data.set.countries);t.checked?s.add(t.dataset.country):s.delete(t.dataset.country);
+    if(!s.size){t.checked=true;return toast("至少要選一個國家")}
+    data.set.countries=[...s];
+  }
+  try{await saveSettings()}catch(e){toast(e.message)}
+});
+document.addEventListener("input",ev=>{
+  if(ev.target.id!=="search"||ev.isComposing)return;
+  ui.search=ev.target.value;render();
+  const s=$("#search");s.focus();s.setSelectionRange(s.value.length,s.value.length);
+});
+document.addEventListener("compositionend",ev=>{if(ev.target.id==="search")ev.target.dispatchEvent(new Event("input",{bubbles:true}))});
+addEventListener("hashchange",render);
+start();
+</script>
+</body>
+</html>

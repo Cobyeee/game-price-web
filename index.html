@@ -27,7 +27,6 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A6ABB5}
 .grow{flex:1;min-width:0}
 .cover{position:relative;flex:none;width:76px;height:76px}
 .cover>img.art,.ph{width:100%;height:100%;object-fit:cover;border-radius:12px;background:#2A2D34;display:block}
-.thumb{position:relative;flex:none;width:112px;aspect-ratio:16/9}
 .ns2{position:absolute;top:4px;right:4px;width:30px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
 .price{font-size:19px;font-weight:700}.sale{color:#FF8A80}
 .old{text-decoration:line-through;color:#A6ABB5;font-size:12px}
@@ -36,8 +35,6 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A6ABB5}
 .tabs{display:flex;gap:8px}.tabs button{flex:1;padding:0 4px}
 .tabs button.on{background:#7DB7FF;color:#121316;border:0;font-weight:700}
 .heart{border:0;background:none;width:44px;padding:0;font-size:24px;color:#6B707A}.heart.on{color:#FF8A80}
-.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.grid3 .cover{width:100%;height:auto;aspect-ratio:1}
 .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .intro{white-space:pre-line;font-size:14px;margin:0}
 .intro.short{max-height:7.5em;overflow:hidden}
@@ -152,18 +149,25 @@ const list=(games,empty)=>games.length?games.map(gameRow).join(""):`<div class="
 const lows=()=>data.games.filter(g=>offers(g).some(o=>o.p.isLow));
 const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
-function hotLink(x,inner){const g=data.games.find(g=>g.jp_nsuid===x.nsuid);
-  return g?`<a href="#/game/${esc(g.jp_nsuid)}">${inner}</a>`:`<a href="#" data-act="untracked">${inner}</a>`}
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
 const hotSource=()=>data.popular?.source==="EU"?"歐洲 eShop 下載排名":"日本 eShop 下載排行";
 
 const REL={new:"新上架",upcoming:"即將發售"};
+// 還沒追蹤的遊戲，版面和喜愛清單一樣
+function otherRow(src,ns2,name,price,sub){
+  return `<div class="card row"><a class="row grow" href="#" data-act="untracked">${cover(src,ns2)}
+    <div class="grow"><b class="clamp">${esc(name)}</b>${price?`<div class="row">${price}</div>`:""}<div class="muted">${sub}</div></div></a>
+    <button class="heart" data-act="untracked" aria-label="喜愛">♡</button></div>`;
+}
+function hotRow(x){
+  const g=data.games.find(g=>g.jp_nsuid===x.nsuid); if(g)return gameRow(g);
+  const p=hotPrice(x);
+  return otherRow(x.image,ui.hot==="switch2",hotName(x),p?`<span class="price">${p}</span>`:"",`熱門第 ${x.rank} 名`);
+}
 function relRow(x){
-  const g=x.nsuid&&data.games.find(g=>g.nsuid.TW===x.nsuid);
-  const price=x.price==null?"":x.sale!=null?`<span class="sale"><b>${shown(x.sale,x.currency)}</b></span> <span class="old">${shown(x.price,x.currency)}</span>`:`<b>${shown(x.price,x.currency)}</b>`;
-  const inner=`<div class="row"><div class="thumb">${img(x.image)}${badge(x.ns2)}</div><div class="grow"><b class="clamp">${esc(x.title)}</b>
-    <div class="muted">${esc(x.date.replace(/-/g,"/"))}${x.publisher?" · "+esc(x.publisher):""}</div><div>${price}</div></div></div>`;
-  return `<div class="card">${g?`<a href="#/game/${esc(g.jp_nsuid)}">${inner}</a>`:`<a href="#" data-act="untracked">${inner}</a>`}</div>`;
+  const g=x.nsuid&&data.games.find(g=>g.nsuid.TW===x.nsuid); if(g)return gameRow(g);
+  const price=x.price==null?"":x.sale!=null?`<span class="price sale">${shown(x.sale,x.currency)}</span><span class="old">${shown(x.price,x.currency)}</span>`:`<span class="price">${shown(x.price,x.currency)}</span>`;
+  return otherRow(x.image,x.ns2,x.title,price,esc(x.date.replace(/-/g,"/"))+(x.publisher?" · "+esc(x.publisher):""));
 }
 const relList=(key,n)=>(data.releases?.[key]||[]).slice(0,n).map(relRow).join("")||'<div class="card muted">還沒有資料，等下一次每日更新</div>';
 const relBlock=key=>`<div class="between"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
@@ -180,7 +184,7 @@ const views={
     ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
     <div class="between"><h2>熱門遊戲</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
     <div class="muted">${hotSource()}</div>${hotTabs()}
-    <div class="grid3">${hot.map(x=>hotLink(x,`${cover(x.image,ui.hot==="switch2")}<div class="clamp" style="font-size:13px;font-weight:700">${x.rank}. ${esc(hotName(x))}</div><div class="muted">${hotPrice(x)}</div>`)).join("")}</div>
+    ${hot.map(hotRow).join("")}
     ${relBlock("new")}${relBlock("upcoming")}
     <h2>喜愛的遊戲</h2>${list(favs,"還沒有喜愛的遊戲，點愛心加入")}`;
   },
@@ -190,7 +194,7 @@ const views={
   popular(){
     const l=data.popular?.[ui.hot]||[];
     return `<h1>熱門遊戲</h1><div class="muted">${hotSource()} · 共 ${l.length} 筆</div>${hotTabs()}
-    ${l.map(x=>`<div class="card">${hotLink(x,`<div class="row"><b style="width:24px;color:#FFC857">${x.rank}</b>${cover(x.image,ui.hot==="switch2")}<div class="grow"><b class="clamp">${esc(hotName(x))}</b><div>${hotPrice(x)}</div></div></div>`)}</div>`).join("")}`;
+    ${l.map(hotRow).join("")}`;
   },
   favorites(){const f=data.games.filter(g=>data.fav.has(g.jp_nsuid));return `<h1>喜愛的遊戲</h1><div class="muted">共 ${f.length} 款</div>${list(f,"還沒有喜愛的遊戲")}`},
   purchased(){

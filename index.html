@@ -28,7 +28,8 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A6ABB5}
 .cover{position:relative;flex:none;width:76px;height:76px}
 .cover>img.art,.ph{width:100%;height:100%;object-fit:cover;border-radius:12px;background:#2A2D34;display:block}
 .ns2{position:absolute;top:4px;right:4px;width:30px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
-.price{font-size:19px;font-weight:700}.sale{color:#FF8A80}
+.grow .row{flex-wrap:wrap;gap:0 8px}.old{white-space:nowrap}
+.price{white-space:nowrap;font-size:19px;font-weight:700;color:#7EE2B8}.sale,.price.sale{color:#FF8A80}
 .old{text-decoration:line-through;color:#A6ABB5;font-size:12px}
 .tag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:0 7px;background:#FF8A80;color:#121316}
 .tag.low{background:#FFC857}.tag.zh{background:#7DB7FF}
@@ -57,7 +58,7 @@ const BASE=(window.CONFIG?.SUPABASE_URL||"").trim().replace(/\/+$/,"");
 const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
 const DEFAULTS={currency:"TWD",home:"TW",countries:["TW","JP","HK"]};
 let session=load("session"), data=null;
-const ui={search:"",hot:"switch2",tab:"info",open:"",range:30,allCountries:false,more:false,buying:false};
+const ui={q:{},hot:"switch2",tab:"info",open:"",range:30,allCountries:false,more:false,buying:false};
 
 function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
 function save(k,v){try{v?localStorage.setItem(k,JSON.stringify(v)):localStorage.removeItem(k)}catch(e){}}
@@ -159,10 +160,10 @@ function otherRow(src,ns2,name,price,sub){
     <div class="grow"><b class="clamp">${esc(name)}</b>${price?`<div class="row">${price}</div>`:""}<div class="muted">${sub}</div></div></a>
     <button class="heart" data-act="untracked" aria-label="喜愛">♡</button></div>`;
 }
-function hotRow(x){
+function hotRow(x,ns2=ui.hot==="switch2"){
   const g=data.games.find(g=>g.jp_nsuid===x.nsuid); if(g)return gameRow(g);
   const p=hotPrice(x);
-  return otherRow(x.image,ui.hot==="switch2",hotName(x),p?`<span class="price">${p}</span>`:"",`熱門第 ${x.rank} 名`);
+  return otherRow(x.image,ns2,hotName(x),p?`<span class="price">${p}</span>`:"",`熱門第 ${x.rank} 名`);
 }
 function relRow(x){
   const g=x.nsuid&&data.games.find(g=>g.nsuid.TW===x.nsuid); if(g)return gameRow(g);
@@ -173,18 +174,35 @@ const relList=(key,n)=>(data.releases?.[key]||[]).slice(0,n).map(relRow).join(""
 const relBlock=key=>`<div class="between"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
 const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]}</h1><div class="muted">台灣任天堂發售時間表 · 共 ${(data.releases?.[key]||[]).length} 筆</div>${relList(key,50)}`;
 
+/* ---------- 搜尋 ---------- */
+const norm=t=>String(t??"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+const match=(q,...fields)=>norm(fields.filter(Boolean).join("|")).includes(norm(q));
+const gameMatch=(q,g)=>match(q,g.name,g.info?.name_zh,g.info?.name_ja);
+function searchAll(q){ // 追蹤清單＋熱門＋新上架＋即將發售
+  const found=data.games.filter(g=>gameMatch(q,g)), rows=found.map(gameRow);
+  const seen=new Set(found.flatMap(g=>[g.jp_nsuid,g.nsuid.TW]).filter(Boolean));
+  const add=(id,html)=>{if(id&&seen.has(id))return;if(id)seen.add(id);rows.push(html)};
+  for(const key of ["new","upcoming"])for(const x of data.releases?.[key]||[])
+    if(match(q,x.title)&&!data.games.some(g=>g.nsuid.TW===x.nsuid))add(x.nsuid,relRow(x));
+  for(const key of ["switch2","switch"])for(const x of data.popular?.[key]||[])
+    if(match(q,x.title,x.title_zh)&&!data.games.some(g=>g.jp_nsuid===x.nsuid))add(x.nsuid,hotRow(x,key==="switch2"));
+  return rows.length?`<div class="muted">找到 ${rows.length} 款</div>${rows.join("")}`:'<div class="card muted">找不到。目前只能搜尋追蹤清單、熱門、新上架和即將發售的遊戲</div>';
+}
+const searchInput=(key,hint)=>`<input id="search" data-key="${key}" type="search" placeholder="${hint}" aria-label="${hint}" value="${esc(ui.q[key]||"")}">`;
+const found=(key,items,test)=>{const q=(ui.q[key]||"").trim();return q?items.filter(x=>test(q,x)):items};
+
 /* ---------- 畫面 ---------- */
 const views={
   home(){
-    const q=ui.search.trim().toLowerCase();
-    if(q)return searchBox()+list(data.games.filter(g=>[g.name,g.info?.name_zh,g.info?.name_ja].join(" ").toLowerCase().includes(q)),"追蹤清單裡沒有這款遊戲");
+    const q=(ui.q.home||"").trim();
+    if(q)return searchBox()+searchAll(q);
     const hot=(data.popular?.[ui.hot]||[]).slice(0,3), favs=data.games.filter(g=>data.fav.has(g.jp_nsuid));
     return `${searchBox()}
     <div class="between"><h2>史低遊戲</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
     <div class="between"><h2>熱門遊戲</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
     <div class="muted">${hotSource()}</div>${hotTabs()}
-    ${hot.map(hotRow).join("")}
+    ${hot.map(x=>hotRow(x)).join("")}
     ${relBlock("new")}${relBlock("upcoming")}
     <h2>喜愛的遊戲</h2>${list(favs,"還沒有喜愛的遊戲，點愛心加入")}`;
   },
@@ -194,15 +212,19 @@ const views={
   popular(){
     const l=data.popular?.[ui.hot]||[];
     return `<h1>熱門遊戲</h1><div class="muted">${hotSource()} · 共 ${l.length} 筆</div>${hotTabs()}
-    ${l.map(hotRow).join("")}`;
+    ${l.map(x=>hotRow(x)).join("")}`;
   },
-  favorites(){const f=data.games.filter(g=>data.fav.has(g.jp_nsuid));return `<h1>喜愛的遊戲</h1><div class="muted">共 ${f.length} 款</div>${list(f,"還沒有喜愛的遊戲")}`},
+  favorites(){
+    const all=data.games.filter(g=>data.fav.has(g.jp_nsuid)), f=found("favorites",all,gameMatch);
+    return `<h1>喜愛的遊戲</h1>${searchInput("favorites","搜尋喜愛的遊戲")}<div class="muted">共 ${f.length} 款</div>${list(f,all.length?"喜愛清單裡找不到":"還沒有喜愛的遊戲")}`;
+  },
   purchased(){
-    return `<h1>已購買</h1><div class="muted">共 ${data.bought.length} 筆</div>${data.bought.map(b=>{const g=data.games.find(g=>g.jp_nsuid===b.jp_nsuid);
+    const items=found("purchased",data.bought,(q,b)=>{const g=data.games.find(g=>g.jp_nsuid===b.jp_nsuid);return match(q,b.name,b.note)||(!!g&&gameMatch(q,g))});
+    return `<h1>已購買</h1>${searchInput("purchased","搜尋已購買的遊戲")}<div class="muted">共 ${items.length} 筆</div>${items.map(b=>{const g=data.games.find(g=>g.jp_nsuid===b.jp_nsuid);
       return `<div class="card row">${cover(g&&art(g),g&&isNs2(g))}<div class="grow"><b class="clamp">${esc(b.name)}</b>
       <div class="muted">${esc(b.bought_on)} · ${esc(NAMES[b.country]||b.country)}</div><div class="price">${money(b.price,b.currency)}</div>
       ${b.note?`<div class="muted">備註：${esc(b.note)}</div>`:""}</div><button data-act="unbuy" data-id="${b.id}">刪除</button></div>`}).join("")
-      ||'<div class="card muted">還沒有紀錄。到遊戲頁點「加入已購買」</div>'}`;
+      ||`<div class="card muted">${data.bought.length?"已購買清單裡找不到":"還沒有紀錄。到遊戲頁點「加入已購買」"}</div>`}`;
   },
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
@@ -251,7 +273,7 @@ const tabs={
   dlc(i){return i.dlc?.length?i.dlc.map(d=>`<div class="card between"><span class="grow">${esc(d.name||d.id)}</span><span>${esc(d.price_hk||"")}</span></div>`).join("")+'<div class="muted">價格為香港區</div>':'<div class="card muted">沒有追加內容資料</div>'},
   media(i){return (i.screenshots||[]).map(s=>img(s,"art").replace('class="art"','style="width:100%;border-radius:12px"')).join("")||'<div class="card muted">沒有圖片資料（影片尚未支援）</div>'}
 };
-function searchBox(){return `<h1>價格追蹤</h1><input id="search" type="search" placeholder="搜尋追蹤中的遊戲" aria-label="搜尋遊戲" value="${esc(ui.search)}">`}
+function searchBox(){return `<h1>價格追蹤</h1>${searchInput("home","搜尋遊戲")}`}
 function chart(g,c,p){
   const h=history(g,c), from=Date.parse(daysAgo(ui.range)), to=Date.parse(today());
   const before=h.filter(r=>Date.parse(r.day)<=from).pop();
@@ -348,7 +370,7 @@ document.addEventListener("change",async ev=>{
 });
 document.addEventListener("input",ev=>{
   if(ev.target.id!=="search"||ev.isComposing)return;
-  ui.search=ev.target.value;render();
+  ui.q[ev.target.dataset.key]=ev.target.value;render();
   const s=$("#search");s.focus();s.setSelectionRange(s.value.length,s.value.length);
 });
 document.addEventListener("compositionend",ev=>{if(ev.target.id==="search")ev.target.dispatchEvent(new Event("input",{bubbles:true}))});

@@ -186,7 +186,33 @@ function searchAll(q){ // 追蹤清單＋熱門＋新上架＋即將發售
     if(match(q,x.title)&&!data.games.some(g=>g.nsuid.TW===x.nsuid))add(x.nsuid,relRow(x));
   for(const key of ["switch2","switch"])for(const x of data.popular?.[key]||[])
     if(match(q,x.title,x.title_zh)&&!data.games.some(g=>g.jp_nsuid===x.nsuid))add(x.nsuid,hotRow(x,key==="switch2"));
-  return rows.length?`<div class="muted">找到 ${rows.length} 款</div>${rows.join("")}`:'<div class="card muted">找不到。目前只能搜尋追蹤清單、熱門、新上架和即將發售的遊戲</div>';
+  setTimeout(()=>searchCatalog(q,seen,rows.length),0);
+  return `${rows.length?`<div class="muted">找到 ${rows.length} 款</div>${rows.join("")}`:""}<div id="cat" class="col" style="gap:16px"><div class="muted">搜尋完整目錄中…</div></div>`;
+}
+const catCache=new Map();
+let catTimer;
+function searchCatalog(q,seen,localCount){
+  clearTimeout(catTimer);
+  const show=games=>{
+    const box=$("#cat"); if(!box||(ui.q.home||"").trim()!==q)return;
+    const extra=games.filter(x=>!seen.has(x.nsuid));
+    box.innerHTML=extra.length?`<div class="muted">完整目錄${games.length>=40?"（只列前 40 款，可以打完整一點）":""}</div>${extra.map(catRow).join("")}`
+      :localCount?"":'<div class="card muted">找不到。很多遊戲只有日文或英文名稱，可以換個語言試試</div>';
+  };
+  if(catCache.has(q))return show(catCache.get(q));
+  catTimer=setTimeout(async()=>{
+    const words=q.normalize("NFKC").split(/[\s*%_,()"\\]+/).filter(Boolean);
+    if(!words.length)return show([]);
+    try{
+      const games=await api(`catalog?select=*&title=ilike.${encodeURIComponent("*"+words.join("*")+"*")}&order=release.desc.nullslast,nsuid&limit=40`);
+      catCache.set(q,games);show(games);
+    }catch(e){const box=$("#cat");if(box)box.innerHTML='<div class="card muted">完整目錄讀取失敗（還沒建立資料表的話，請先跑 catalog.sql）</div>'}
+  },300);
+}
+function catRow(x){
+  const g=data.games.find(g=>Object.values(g.nsuid).includes(x.nsuid)); if(g)return gameRow(g);
+  const price=x.price==null?"":x.sale!=null?`<span class="price sale">${shown(x.sale,x.currency)}</span><span class="old">${shown(x.price,x.currency)}</span>`:`<span class="price">${shown(x.price,x.currency)}</span>`;
+  return otherRow(x.image,x.ns2,x.title,price,esc([{JP:"日本版",HK:"香港版",TW:"台灣版"}[x.region],x.release?.replace(/-/g,"/"),x.maker].filter(Boolean).join(" · ")));
 }
 const searchInput=(key,hint)=>`<input id="search" data-key="${key}" type="search" placeholder="${hint}" aria-label="${hint}" value="${esc(ui.q[key]||"")}">`;
 const found=(key,items,test)=>{const q=(ui.q[key]||"").trim();return q?items.filter(x=>test(q,x)):items};

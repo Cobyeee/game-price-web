@@ -235,19 +235,19 @@ function saleBanner(){
 }
 /* 清單篩選 */
 const onSale=g=>offers(g).some(o=>o.p.sale!=null&&o.p.off>0);
-const hasZh=g=>/zh_TW|繁/.test([...(g.info?.languages_hk||[]),...(g.info?.languages||[])].join(" "));
+const hasLang=(g,re)=>re.test([...(g.info?.languages_hk||[]),...(g.info?.languages||[])].join(" "));
 const filterOf=key=>ui.filter[key]||{};
 const filtering=key=>Object.values(filterOf(key)).some(Boolean);
 function passes(key,g){
   const f=filterOf(key);
   if(!filtering(key))return true;
-  return !!g&&(!f.ns||(f.ns==="2")===isNs2(g))&&(!f.zh||hasZh(g))&&(!f.sale||onSale(g));
+  return !!g&&(!f.ns||(f.ns==="2")===isNs2(g))&&(!f.zh||hasLang(g,/zh_TW|繁/))&&(!f.cn||hasLang(g,/zh_CN|簡|简/))&&(!f.sale||onSale(g));
 }
 function filterBar(key){
   const f=filterOf(key);
-  return `<div class="chips">${[["ns","2","Switch 2"],["ns","1","Switch"],["zh","1","支援繁中"],["sale","1","特價中"]]
+  return `<div class="chips">${[["ns","2","Switch 2"],["ns","1","Switch"],["zh","1","支援繁中"],["cn","1","支援簡中"],["sale","1","特價中"]]
     .map(([k,v,l])=>`<button class="${f[k]===v?"on":""}" aria-pressed="${f[k]===v}" data-act="filter" data-v="${key}|${k}|${v}">${l}</button>`).join("")}</div>
-    ${f.zh?'<div class="muted">沒有語言資料的遊戲不會列出</div>':""}`;
+    ${f.zh||f.cn?'<div class="muted">沒有語言資料的遊戲不會列出</div>':""}`;
 }
 /* 目標價 */
 const targetOf=g=>data.set.targets?.[g.jp_nsuid];
@@ -258,11 +258,14 @@ function targetHit(g){
 }
 const targetHits=()=>myGames(data.fav).filter(targetHit);
 function targetCard(g){
-  const t=targetOf(g), cur=data.set.currency, value=t?convert(t.amount,t.currency):null;
-  return `<form id="target" data-id="${esc(g.jp_nsuid)}" class="card col"><b>🎯 目標價（${cur}）</b>
-    <div class="muted">${!t?"低於這個價格時，打開 App 會提醒你":targetHit(g)?"已到達目標價！":"目前還沒到目標價"}</div>
-    <div class="row"><input class="grow" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="目標價（${cur}）" placeholder="例如 800" value="${value==null?"":Math.round(value)}"><button class="primary">儲存</button></div>
-    ${t?'<div class="muted">清空後按儲存即可取消</div>':""}</form>`;
+  const t=targetOf(g), cur=t?.currency||data.set.currency;
+  const names={TWD:"TWD 台幣",JPY:"JPY 日圓",HKD:"HKD 港幣",USD:"USD 美元"};
+  const value=t&&t.currency!==data.set.currency?convert(t.amount,t.currency):null;
+  return `<form id="target" data-id="${esc(g.jp_nsuid)}" class="card col"><b>🎯 目標價</b>
+    <div class="muted">${!t?"選幣別後輸入金額，低於這個價格時打開 App 會提醒你":targetHit(g)?"已到達目標價！":"目前還沒到目標價"}${value==null?"":`（目標約 ${money(value,data.set.currency)}）`}</div>
+    <div class="row"><select name="currency" aria-label="目標價幣別" style="width:auto;flex:none">${CURRENCIES.map(c=>`<option value="${c}" ${c===cur?"selected":""}>${names[c]}</option>`).join("")}</select>
+    <input class="grow" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="目標價金額" placeholder="金額" style="min-width:0;width:100%" value="${t?t.amount:""}"><button class="primary" style="flex:none">儲存</button></div>
+    ${t?'<div class="muted">清空金額後按儲存即可取消</div>':""}</form>`;
 }
 function targetBanner(){
   const games=targetHits(); if(!games.length)return "";
@@ -620,7 +623,7 @@ document.addEventListener("submit",async ev=>{
     if(f.id==="login"){await auth("password",v);location.hash="#/home";await start()}
     else if(f.id==="target"){
       const id=f.dataset.id, amount=v.amount===""?0:+v.amount, targets={...data.set.targets};
-      if(amount>0)targets[id]={amount,currency:data.set.currency};else delete targets[id];
+      if(amount>0)targets[id]={amount,currency:v.currency};else delete targets[id];
       const before=data.set.targets; data.set.targets=targets;
       try{await saveSettings()}catch(e){data.set.targets=before;throw e}
       if(amount>0&&!data.fav.has(id)){await api("favorite","POST",{jp_nsuid:id});data.fav.add(id)} // 設目標價就加入喜愛

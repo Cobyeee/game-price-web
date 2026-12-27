@@ -105,7 +105,7 @@ async function loadData(){
     all("game?select=*&order=name"),api("popular?select=*"),
     api("favorite?select=jp_nsuid"),all("purchase?select=*&order=bought_on.desc,id.desc"),api("settings?select=data"),
     fetch("https://open.er-api.com/v6/latest/TWD").then(r=>r.json()).then(j=>j.rates).catch(()=>null),
-    api("catalog?select=*&low=is.true&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
+    api("catalog?select=*&low=is.true&hidden=is.false&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
   data={games,prices:[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
         extra:new Map(),asked:new Set(),priced:new Set(),dev:{}};
@@ -120,8 +120,10 @@ const tracked=id=>data.games.find(g=>g.jp_nsuid===id||Object.values(g.nsuid).inc
 const findGame=id=>tracked(id)||data.extra.get(id);
 function addCatalog(x){
   const jp=x.region==="JP";
-  data.extra.set(x.nsuid,{jp_nsuid:x.nsuid,name:x.title,nsuid:jp?{JP:x.nsuid}:{TW:x.nsuid,HK:x.nsuid},
-    info:{...x.info,cover:x.image,ns2:x.ns2,publisher:x.maker,release_date:x.release,[jp?"name_ja":"name_zh"]:x.title}});
+  const g={jp_nsuid:x.nsuid,name:x.title,nsuid:jp?{JP:x.nsuid,...(x.pair?{TW:x.pair,HK:x.pair}:{})}:{TW:x.nsuid,HK:x.nsuid},
+    info:{...x.info,cover:x.image,ns2:x.ns2,publisher:x.maker,release_date:x.release,...(x.pair?{}:{[jp?"name_ja":"name_zh"]:x.title})}};
+  data.extra.set(x.nsuid,g);
+  if(x.pair)data.extra.set(x.pair,g);
 }
 function fallbackGame(id,nsuid,name,info){ // 目錄裡還沒有的熱門／新遊戲，也要能點進去
   if(!data.extra.has(id))data.extra.set(id,{jp_nsuid:id,name,nsuid,info});
@@ -133,6 +135,7 @@ async function ensure(ids){ // 把需要的遊戲資料與價格紀錄抓回來
   const unknown=ids.filter(id=>!data.asked.has(id)&&!tracked(id)&&!data.extra.has(id));
   for(const part of chunks(unknown)){
     (await api(`catalog?select=*&nsuid=in.(${part})`).catch(()=>[])).forEach(addCatalog);
+    (await api(`catalog?select=*&pair=in.(${part})`).catch(()=>[])).forEach(addCatalog); // 港版編號指到配對好的那一筆
     part.forEach(id=>data.asked.add(id));
   }
   const want=[...new Set(ids.flatMap(id=>{const g=findGame(id);return g?Object.values(g.nsuid):[id]}))]
@@ -240,7 +243,7 @@ function searchCatalog(q,seen,localCount){
   clearTimeout(catTimer);
   const show=ids=>{
     const box=$("#cat"); if(!box||(ui.q.home||"").trim()!==q)return;
-    const extra=ids.filter(id=>!seen.has(id)).map(findGame).filter(Boolean), n=localCount+extra.length;
+    const extra=[...new Set(ids.filter(id=>!seen.has(id)).map(findGame).filter(Boolean))], n=localCount+extra.length;
     box.innerHTML=n?`${extra.map(g=>gameRow(g)).join("")}<div class="muted">找到 ${n} 款${ids.length>=40?"（只列前 40 款，可以打完整一點）":""}</div>`
       :'<div class="card muted">找不到。很多遊戲只有日文或英文名稱，可以換個語言試試</div>';
   };
@@ -249,7 +252,7 @@ function searchCatalog(q,seen,localCount){
     const words=q.normalize("NFKC").split(/[\s*%_,()"\\]+/).filter(Boolean);
     if(!words.length)return show([]);
     try{
-      const found=await api(`catalog?select=*&title=ilike.${encodeURIComponent("*"+words.join("*")+"*")}&order=release.desc.nullslast,nsuid&limit=40`);
+      const found=await api(`catalog?select=*&hidden=is.false&search=ilike.${encodeURIComponent("*"+words.join("*")+"*")}&order=release.desc.nullslast,nsuid&limit=40`);
       found.forEach(x=>{if(!data.extra.has(x.nsuid))addCatalog(x)});
       const ids=found.map(x=>x.nsuid); await ensure(ids);
       catCache.set(q,ids);show(ids);
@@ -318,12 +321,12 @@ const views={
   developer(name){
     if(!data.dev[name]){
       data.dev[name]="loading";
-      api(`catalog?select=*&maker=eq.${encodeURIComponent(name)}&order=release.desc.nullslast,nsuid&limit=40`)
+      api(`catalog?select=*&hidden=is.false&maker=eq.${encodeURIComponent(name)}&order=release.desc.nullslast,nsuid&limit=40`)
         .then(async r=>{r.forEach(x=>{if(!data.extra.has(x.nsuid))addCatalog(x)});const ids=r.map(x=>x.nsuid);await ensure(ids);data.dev[name]=ids;render()})
         .catch(e=>{delete data.dev[name];toast(e.message)});
     }
     const ids=data.dev[name];
-    const games=[...new Set([...data.games.filter(g=>g.info?.publisher===name),...(Array.isArray(ids)?ids.map(findGame):[])])];
+    const games=[...new Set([...data.games.filter(g=>g.info?.publisher===name),...(Array.isArray(ids)?ids.map(findGame):[])].filter(Boolean))];
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${esc(name)}</h1>${list(games,Array.isArray(ids)?"沒有其他遊戲":"載入中…")}`;
   },
   game(id){
@@ -368,7 +371,8 @@ const tabs={
   },
   dlc(i){return i.dlc?.length?i.dlc.map(d=>`<div class="card between"><span class="grow">${esc(d.name||d.id)}</span><span>${esc(d.price_hk||"")}</span></div>`).join("")+'<div class="muted">價格為香港區</div>':'<div class="card muted">沒有追加內容資料</div>'},
   media(i){const name=i.name_zh||i.name_ja||"";
-    return `<a class="card" style="text-align:center;color:#7DB7FF;font-weight:700" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name+" Nintendo Switch 預告")}">▶ 在 YouTube 找預告片</a>`
+    const videos=(i.videos||[]).filter(v=>/^[\w-]{11}$/.test(v)).map(v=>`<iframe src="https://www.youtube-nocookie.com/embed/${v}" title="預告片" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" style="width:100%;aspect-ratio:16/9;border:0;border-radius:12px"></iframe>`).join("");
+    return (videos||`<a class="card" style="text-align:center;color:#7DB7FF;font-weight:700" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name+" Nintendo Switch 預告")}">▶ 在 YouTube 找預告片</a>`)
       +((i.screenshots||[]).map(s=>img(s,"art").replace('class="art"','style="width:100%;border-radius:12px"')).join("")||'<div class="card muted">沒有圖片資料</div>')}
 };
 function buyInfo(g){

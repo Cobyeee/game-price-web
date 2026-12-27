@@ -272,6 +272,24 @@ function targetBanner(){
   return `<a class="card between alert" href="#/favorites"><span class="grow"><b>🎯 ${games.length} 款遊戲到達目標價</b>
     <span class="muted clamp" style="display:block">${games.map(g=>esc(title(g))).join("、")}</span></span><span class="muted">›</span></a>`;
 }
+/* 花費統計 */
+function spending(list){
+  const cur=data.set.currency, year=String(new Date().getFullYear());
+  const sum=items=>items.reduce((t,b)=>t+(b.price==null?0:convert(+b.price,b.currency)??0),0);
+  const group=key=>{const m=new Map();list.forEach(b=>{const k=key(b);m.set(k,[...(m.get(k)||[]),b])});return [...m]};
+  const line=(k,items)=>`<div class="between"><span class="muted">${esc(k)}（${items.length} 筆）</span><span>${money(sum(items),cur)}</span></div>`;
+  const section=(label,groups)=>`<b style="margin-top:8px">${label}</b>${groups.map(([k,v])=>line(k,v)).join("")}`;
+  const noPrice=list.filter(b=>b.price==null).length, noRate=list.filter(b=>b.price!=null&&convert(+b.price,b.currency)==null).length;
+  const mine=list.filter(b=>b.bought_on.startsWith(year));
+  return `<div class="card col">
+    <div class="between"><div><div class="muted">總花費</div><div class="price">${money(sum(list),cur)}</div></div>
+    <div style="text-align:right"><div class="muted">${year} 年</div><div class="price">${money(sum(mine),cur)}</div></div></div>
+    <button data-act="stats" aria-expanded="${!!ui.stats}">${ui.stats?"收合明細":"查看明細"}</button>
+    ${ui.stats?section("依年份",group(b=>b.bought_on.slice(0,4)+" 年").sort((a,b)=>b[0].localeCompare(a[0])))
+      +section("依購買方式",group(b=>isCard(b)?"實體卡":"數位版"))
+      +section("依版本／商店",group(b=>isCard(b)?"實體 · "+(b.version||"未填版本"):"數位 · "+(NAMES[b.country]||b.country||"未填"))):""}
+    <div class="muted">外幣以今天匯率換算${noPrice?`；${noPrice} 筆沒填金額，未計入`:""}${noRate?`；${noRate} 筆目前無法換算，未計入`:""}</div></div>`;
+}
 const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
@@ -384,7 +402,7 @@ const views={
   },
   purchased(){
     const items=found("purchased",data.bought,(q,b)=>{const g=findGame(b.jp_nsuid);return match(q,b.name,b.note)||(!!g&&gameMatch(q,g))}).filter(b=>passes("purchased",findGame(b.jp_nsuid)));
-    return `<h1>已購買</h1>${searchInput("purchased","搜尋已購買的遊戲")}<label>排序<select data-ui="psort">${SORTS.map(([v,l])=>`<option value="${v}" ${v===ui.psort?"selected":""}>${l}</option>`).join("")}</select></label>
+    return `<h1>已購買</h1>${data.bought.length?spending(data.bought):""}${searchInput("purchased","搜尋已購買的遊戲")}<label>排序<select data-ui="psort">${SORTS.map(([v,l])=>`<option value="${v}" ${v===ui.psort?"selected":""}>${l}</option>`).join("")}</select></label>
     ${filterBar("purchased")}<div class="muted">共 ${items.length} 筆</div>${sortBought(items).map(b=>{const g=findGame(b.jp_nsuid);
       return `<div class="card row"><a class="row grow" href="#/game/${esc(b.jp_nsuid)}/buy">${cover(g&&art(g),g&&isNs2(g))}<div class="grow"><b class="clamp">${esc(b.name)}</b>
       <div class="muted">${esc(b.bought_on)} · ${esc(howBought(b))}</div>${paid(b)}${g?nowLine(g,b):""}
@@ -601,7 +619,7 @@ document.addEventListener("click",async ev=>{
   try{
     if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
-    else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
+    else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
     else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
     else if(act==="reload")return start(); else if(act==="logout")return logout();

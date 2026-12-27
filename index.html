@@ -357,8 +357,9 @@ const tabs={
   info(i){
     const intro=i.intro_zh||[i.intro_ja,i.intro_en].filter(Boolean).join("\n\n");
     const row=(k,v)=>`<div class="between" style="padding:6px 0;align-items:flex-start"><span class="muted" style="flex:none">${k}</span><span style="text-align:right">${v||"未提供"}</span></div>`;
-    const LANG={ja:"日文",en:"英文",en_US:"英文",fr:"法文",de:"德文",it:"義大利文",es:"西班牙文",ko:"韓文",ru:"俄文",zh_CN:"簡體中文",zh_TW:"繁體中文"};
-    const langs=i.languages_hk||[...new Set((i.languages||[]).map(x=>LANG[x]||x))];
+    const LANG={ja:"日文",en:"英文",fr:"法文",de:"德文",it:"義大利文",es:"西班牙文",ko:"韓文",ru:"俄文",nl:"荷蘭文",pt:"葡萄牙文",pl:"波蘭文",th:"泰文",ar:"阿拉伯文",zh_CN:"簡體中文",zh_TW:"繁體中文"};
+    const langName=x=>LANG[x]||LANG[String(x).split("_")[0]]; // es_US 併入西班牙文；不認得的代碼不顯示
+    const langs=i.languages_hk||[...new Set((i.languages||[]).map(langName).filter(Boolean))];
     return `${intro?`<div class="card col"><h2>遊戲介紹</h2><p class="intro ${ui.more?"":"short"}">${esc(intro)}</p><button data-act="more">${ui.more?"收合":"顯示全部"}</button></div>`:""}
     <div class="card">${row("上市日期",esc(i.release_date))}
     ${row("開發 / 發行商",i.publisher?`<a style="color:#7DB7FF" href="#/developer/${encodeURIComponent(i.publisher)}">${esc(i.publisher)} ›</a>`:"")}
@@ -366,7 +367,9 @@ const tabs={
     ${row("支援語言",esc(langs.join("、")))}${row("遊玩人數",i.players?.length?esc(i.players.join("、"))+" 人":"")}</div>`;
   },
   dlc(i){return i.dlc?.length?i.dlc.map(d=>`<div class="card between"><span class="grow">${esc(d.name||d.id)}</span><span>${esc(d.price_hk||"")}</span></div>`).join("")+'<div class="muted">價格為香港區</div>':'<div class="card muted">沒有追加內容資料</div>'},
-  media(i){return (i.screenshots||[]).map(s=>img(s,"art").replace('class="art"','style="width:100%;border-radius:12px"')).join("")||'<div class="card muted">沒有圖片資料（影片尚未支援）</div>'}
+  media(i){const name=i.name_zh||i.name_ja||"";
+    return `<a class="card" style="text-align:center;color:#7DB7FF;font-weight:700" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name+" Nintendo Switch 預告")}">▶ 在 YouTube 找預告片</a>`
+      +((i.screenshots||[]).map(s=>img(s,"art").replace('class="art"','style="width:100%;border-radius:12px"')).join("")||'<div class="card muted">沒有圖片資料</div>')}
 };
 function buyInfo(g){
   const mine=data.bought.filter(b=>b.jp_nsuid===g.jp_nsuid);

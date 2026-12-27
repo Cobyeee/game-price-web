@@ -42,11 +42,15 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A6ABB5}
 nav{position:fixed;left:0;right:0;bottom:0;background:#121316;border-top:1px solid #2A2D34;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 nav a{flex:1;max-width:130px;text-align:center;padding:16px 0;color:#A6ABB5;font-size:14px}
 nav a.on{color:#FF8A80;font-weight:700}
-#toast{position:fixed;left:16px;right:16px;bottom:80px;max-width:488px;margin:0 auto;background:#F2F3F5;color:#121316;border-radius:12px;padding:12px 16px;display:none}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#modal[hidden]{display:none}#modal form{width:100%;max-width:520px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 16px}
+.heart.cart{display:flex;align-items:center;justify-content:center}.heart.cart.on{color:#7DB7FF}
+#toast{z-index:6;position:fixed;left:16px;right:16px;bottom:80px;max-width:488px;margin:0 auto;background:#F2F3F5;color:#121316;border-radius:12px;padding:12px 16px;display:none}
 </style>
 </head>
 <body>
 <div id="app">載入中…</div>
+<div id="modal" hidden></div>
 <nav id="nav" hidden></nav>
 <div id="toast" role="status"></div>
 <script src="config.js"></script>
@@ -58,7 +62,7 @@ const BASE=(window.CONFIG?.SUPABASE_URL||"").trim().replace(/\/+$/,"");
 const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
 const DEFAULTS={currency:"TWD",home:"TW",countries:["TW","JP","HK"]};
 let session=load("session"), data=null;
-const ui={q:{},hot:"switch2",tab:"info",open:"",range:30,allCountries:false,more:false,buying:false};
+const ui={q:{},hot:"switch2",tab:"info",open:"",range:30,allCountries:false,more:false};
 
 function load(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
 function save(k,v){try{v?localStorage.setItem(k,JSON.stringify(v)):localStorage.removeItem(k)}catch(e){}}
@@ -92,26 +96,61 @@ async function all(path){ // 分頁讀取，避免超過單次上限
 function logout(){session=null;data=null;save("session",null);render()}
 
 async function loadData(){
-  const [games,prices,popular,fav,bought,settings,rates]=await Promise.all([
-    all("game?select=*&order=name"),all("price?select=*&order=day.asc,country,nsuid"),api("popular?select=*"),
+  const [games,popular,fav,bought,settings,rates,low]=await Promise.all([
+    all("game?select=*&order=name"),api("popular?select=*"),
     api("favorite?select=jp_nsuid"),all("purchase?select=*&order=bought_on.desc,id.desc"),api("settings?select=data"),
-    fetch("https://open.er-api.com/v6/latest/TWD").then(r=>r.json()).then(j=>j.rates).catch(()=>null)]);
-  data={games,prices,popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,fav:new Set(fav.map(f=>f.jp_nsuid)),bought,
-        set:{...DEFAULTS,...settings[0]?.data},rates};
+    fetch("https://open.er-api.com/v6/latest/TWD").then(r=>r.json()).then(j=>j.rates).catch(()=>null),
+    api("catalog?select=*&low=is.true&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
+  data={games,prices:[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
+        fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
+        extra:new Map(),asked:new Set(),priced:new Set(),dev:{}};
+  low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
+  await ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
+    ...[...(data.popular?.switch2||[]),...(data.popular?.switch||[])].map(x=>x.nsuid),
+    ...[...(data.releases?.new||[]),...(data.releases?.upcoming||[])].map(x=>x.nsuid)]);
+}
+
+/* ---------- 遊戲（追蹤清單優先，其他來自完整目錄） ---------- */
+const tracked=id=>data.games.find(g=>g.jp_nsuid===id||Object.values(g.nsuid).includes(id));
+const findGame=id=>tracked(id)||data.extra.get(id);
+function addCatalog(x){
+  const jp=x.region==="JP";
+  data.extra.set(x.nsuid,{jp_nsuid:x.nsuid,name:x.title,nsuid:jp?{JP:x.nsuid}:{TW:x.nsuid,HK:x.nsuid},
+    info:{...x.info,cover:x.image,ns2:x.ns2,publisher:x.maker,release_date:x.release,[jp?"name_ja":"name_zh"]:x.title}});
+}
+function fallbackGame(id,nsuid,name,info){ // 目錄裡還沒有的熱門／新遊戲，也要能點進去
+  if(!data.extra.has(id))data.extra.set(id,{jp_nsuid:id,name,nsuid,info});
+  return data.extra.get(id);
+}
+const chunks=a=>Array.from({length:Math.ceil(a.length/80)},(_,i)=>a.slice(i*80,i*80+80));
+async function ensure(ids){ // 把需要的遊戲資料與價格紀錄抓回來
+  ids=[...new Set(ids.filter(x=>/^\w+$/.test(x||"")))];
+  const unknown=ids.filter(id=>!data.asked.has(id)&&!tracked(id)&&!data.extra.has(id));
+  for(const part of chunks(unknown)){
+    (await api(`catalog?select=*&nsuid=in.(${part})`).catch(()=>[])).forEach(addCatalog);
+    part.forEach(id=>data.asked.add(id));
+  }
+  const want=[...new Set(ids.flatMap(id=>{const g=findGame(id);return g?Object.values(g.nsuid):[id]}))]
+    .filter(n=>/^\w+$/.test(n||"")&&!data.priced.has(n));
+  for(const part of chunks(want)){
+    const rows=await all(`price?select=*&nsuid=in.(${part})&order=day.asc,country,nsuid`);
+    if(part.some(n=>data.priced.has(n)))continue;
+    data.prices=data.prices.concat(rows);part.forEach(n=>data.priced.add(n));
+  }
 }
 
 /* ---------- 價格 ---------- */
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Taipei"});
 const daysAgo=n=>new Date(Date.parse(today())-n*864e5).toISOString().slice(0,10);
 const eff=r=>Number(r.sale??r.regular);
-function history(g,c){return data.prices.filter(p=>p.country===c&&p.nsuid===g.nsuid[c])}
+function priceHistory(g,c){return data.prices.filter(p=>p.country===c&&p.nsuid===g.nsuid[c])}
 function current(g,c){
-  const h=history(g,c); if(!h.length)return null;
+  const h=priceHistory(g,c); if(!h.length)return null;
   let r=h[h.length-1];
   if(r.sale!=null&&r.sale_end&&Date.parse(r.sale_end)<Date.now())r={...r,sale:null,sale_end:null}; // 特價已結束、尚未重抓
   const from=daysAgo(730), before=h.filter(p=>p.day<from).pop();
-  const win=h.filter(p=>p.day>=from).concat(before?[before]:[]).map(eff);
-  const low=Math.min(...win,eff(r)), high=Math.max(...win,eff(r));
+  const rows=h.filter(p=>p.day>=from).concat(before?[before]:[]), win=rows.map(eff);
+  const low=Math.min(...win,eff(r)), high=Math.max(...rows.map(p=>Number(p.regular)),Number(r.regular));
   return {...r,now:eff(r),low,isLow:eff(r)<=low&&low<high,off:r.sale==null?0:Math.round((1-r.sale/r.regular)*100)};
 }
 function convert(v,from){
@@ -132,43 +171,49 @@ const when=iso=>new Intl.DateTimeFormat("zh-TW",{timeZone:ZONES[data.set.home],m
 
 /* ---------- 共用元件 ---------- */
 const title=g=>g.info?.name_zh||g.name;
-const isNs2=g=>g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||!!data.popular?.switch2?.some(x=>x.nsuid===g.jp_nsuid);
+const isNs2=g=>g.info?.ns2||g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||!!data.popular?.switch2?.some(x=>x.nsuid===g.jp_nsuid);
 const img=(src,cls="art")=>src&&/^https:\/\//.test(src)?`<img class="${cls}" src="${esc(src)}" alt="" loading="lazy">`:`<div class="ph"></div>`;
 const badge=on=>on?`<img class="ns2" src="switch2.png" alt="Switch 2">`:"";
 const cover=(src,ns2)=>`<div class="cover">${img(src)}${badge(ns2)}</div>`;
 const art=g=>g.info?.cover||g.info?.screenshots?.[0];
 const heart=g=>`<button class="heart ${data.fav.has(g.jp_nsuid)?"on":""}" data-act="fav" data-id="${esc(g.jp_nsuid)}" aria-label="喜愛" aria-pressed="${data.fav.has(g.jp_nsuid)}">${data.fav.has(g.jp_nsuid)?"♥":"♡"}</button>`;
-function gameRow(g){
+const CART='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11h11l2-8H6.2"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg>';
+const bought=id=>data.bought.some(b=>b.jp_nsuid===id);
+const cartBtn=g=>`<button class="heart cart ${bought(g.jp_nsuid)?"on":""}" data-act="buy" data-id="${esc(g.jp_nsuid)}" aria-label="加入已購買">${CART}</button>`;
+function gameRow(g,opt={}){
   const o=offers(g)[0];
-  const price=o?`<div class="row"><span class="price ${o.p.sale!=null?"sale":""}">${shown(o.p.now,o.p.currency)}</span>
+  let body;
+  if(o){
+    body=`<div class="row"><span class="price ${o.p.sale!=null?"sale":""}">${shown(o.p.now,o.p.currency)}</span>
     ${o.p.sale!=null?`<span class="old">${shown(o.p.regular,o.p.currency)}</span><span class="tag">↓${o.p.off}%</span>`:""}</div>
-    <div class="muted">${NAMES[o.c]}最低 ${o.p.isLow?'<span class="tag low">史低</span>':""}</div>`:`<div class="muted">尚無價格</div>`;
+    <div class="muted">${NAMES[o.c]}${Object.keys(g.nsuid).length>1?"最低":""} ${o.p.isLow?'<span class="tag low">史低</span>':""}${opt.sub?" · "+opt.sub:""}</div>`;
+  }else{
+    body=`${opt.price?`<div class="row">${opt.price}</div>`:'<div class="muted">尚無價格</div>'}
+    <div class="muted">${opt.sub||esc([g.info?.release_date?.replace(/-/g,"/"),g.info?.publisher].filter(Boolean).join(" · "))}</div>`;
+  }
   return `<div class="card row"><a class="row grow" href="#/game/${esc(g.jp_nsuid)}">${cover(art(g),isNs2(g))}
-    <div class="grow"><b class="clamp">${esc(title(g))}</b>${price}</div></a>${heart(g)}</div>`;
+    <div class="grow"><b class="clamp">${esc(title(g))}</b>${body}</div></a><div class="col" style="gap:0">${heart(g)}${cartBtn(g)}</div></div>`;
 }
-const list=(games,empty)=>games.length?games.map(gameRow).join(""):`<div class="card muted">${empty}</div>`;
-const lows=()=>data.games.filter(g=>offers(g).some(o=>o.p.isLow));
+const list=(games,empty)=>games.length?games.map(g=>gameRow(g)).join(""):`<div class="card muted">${empty}</div>`;
+const lows=()=>[...data.games.filter(g=>offers(g).some(o=>o.p.isLow)),
+  ...data.lowIds.filter(id=>!tracked(id)).map(id=>data.extra.get(id)).filter(g=>g&&offers(g).some(o=>o.p.isLow))];
+const myGames=ids=>[...new Set([...ids].map(findGame).filter(Boolean))];
 const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
 const hotSource=()=>data.popular?.source==="EU"?"歐洲 eShop 下載排名":"日本 eShop 下載排行";
 
 const REL={new:"新上架",upcoming:"即將發售"};
-// 還沒追蹤的遊戲，版面和喜愛清單一樣
-function otherRow(src,ns2,name,price,sub){
-  return `<div class="card row"><a class="row grow" href="#" data-act="untracked">${cover(src,ns2)}
-    <div class="grow"><b class="clamp">${esc(name)}</b>${price?`<div class="row">${price}</div>`:""}<div class="muted">${sub}</div></div></a>
-    <button class="heart" data-act="untracked" aria-label="喜愛">♡</button></div>`;
-}
+const priceHtml=(regular,sale,cur)=>regular==null?"":sale!=null?`<span class="price sale">${shown(sale,cur)}</span><span class="old">${shown(regular,cur)}</span>`:`<span class="price">${shown(regular,cur)}</span>`;
 function hotRow(x,ns2=ui.hot==="switch2"){
-  const g=data.games.find(g=>g.jp_nsuid===x.nsuid); if(g)return gameRow(g);
+  const g=findGame(x.nsuid)||fallbackGame(x.nsuid,{JP:x.nsuid},hotName(x),{cover:x.image,ns2});
   const p=hotPrice(x);
-  return otherRow(x.image,ns2,hotName(x),p?`<span class="price">${p}</span>`:"",`熱門第 ${x.rank} 名`);
+  return gameRow(g,{price:p?`<span class="price">${p}</span>`:"",sub:`熱門第 ${x.rank} 名`});
 }
 function relRow(x){
-  const g=x.nsuid&&data.games.find(g=>g.nsuid.TW===x.nsuid); if(g)return gameRow(g);
-  const price=x.price==null?"":x.sale!=null?`<span class="price sale">${shown(x.sale,x.currency)}</span><span class="old">${shown(x.price,x.currency)}</span>`:`<span class="price">${shown(x.price,x.currency)}</span>`;
-  return otherRow(x.image,x.ns2,x.title,price,esc(x.date.replace(/-/g,"/"))+(x.publisher?" · "+esc(x.publisher):""));
+  const id=x.nsuid||"rel"+x.title.replace(/\W/g,"");
+  const g=findGame(id)||fallbackGame(id,x.nsuid?{TW:x.nsuid,HK:x.nsuid}:{},x.title,{cover:x.image,ns2:x.ns2,publisher:x.publisher,release_date:x.date});
+  return gameRow(g,{price:priceHtml(x.price,x.sale,x.currency),sub:esc(x.date.replace(/-/g,"/"))});
 }
 const relList=(key,n)=>(data.releases?.[key]||[]).slice(0,n).map(relRow).join("")||'<div class="card muted">還沒有資料，等下一次每日更新</div>';
 const relBlock=key=>`<div class="between"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
@@ -178,41 +223,33 @@ const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ �
 const norm=t=>String(t??"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
 const match=(q,...fields)=>norm(fields.filter(Boolean).join("|")).includes(norm(q));
 const gameMatch=(q,g)=>match(q,g.name,g.info?.name_zh,g.info?.name_ja);
-function searchAll(q){ // 追蹤清單＋熱門＋新上架＋即將發售
-  const found=data.games.filter(g=>gameMatch(q,g)), rows=found.map(gameRow);
-  const seen=new Set(found.flatMap(g=>[g.jp_nsuid,g.nsuid.TW]).filter(Boolean));
-  const add=(id,html)=>{if(id&&seen.has(id))return;if(id)seen.add(id);rows.push(html)};
-  for(const key of ["new","upcoming"])for(const x of data.releases?.[key]||[])
-    if(match(q,x.title)&&!data.games.some(g=>g.nsuid.TW===x.nsuid))add(x.nsuid,relRow(x));
-  for(const key of ["switch2","switch"])for(const x of data.popular?.[key]||[])
-    if(match(q,x.title,x.title_zh)&&!data.games.some(g=>g.jp_nsuid===x.nsuid))add(x.nsuid,hotRow(x,key==="switch2"));
+function searchAll(q){
+  const rows=data.games.filter(g=>gameMatch(q,g));
+  const seen=new Set(rows.flatMap(g=>[g.jp_nsuid,...Object.values(g.nsuid)]));
   setTimeout(()=>searchCatalog(q,seen,rows.length),0);
-  return `${rows.length?`<div class="muted">找到 ${rows.length} 款</div>${rows.join("")}`:""}<div id="cat" class="col" style="gap:16px"><div class="muted">搜尋完整目錄中…</div></div>`;
+  return `${rows.map(g=>gameRow(g)).join("")}<div id="cat" class="col" style="gap:16px"><div class="muted">搜尋中…</div></div>`;
 }
 const catCache=new Map();
 let catTimer;
 function searchCatalog(q,seen,localCount){
   clearTimeout(catTimer);
-  const show=games=>{
+  const show=ids=>{
     const box=$("#cat"); if(!box||(ui.q.home||"").trim()!==q)return;
-    const extra=games.filter(x=>!seen.has(x.nsuid));
-    box.innerHTML=extra.length?`<div class="muted">完整目錄${games.length>=40?"（只列前 40 款，可以打完整一點）":""}</div>${extra.map(catRow).join("")}`
-      :localCount?"":'<div class="card muted">找不到。很多遊戲只有日文或英文名稱，可以換個語言試試</div>';
+    const extra=ids.filter(id=>!seen.has(id)).map(findGame).filter(Boolean), n=localCount+extra.length;
+    box.innerHTML=n?`${extra.map(g=>gameRow(g)).join("")}<div class="muted">找到 ${n} 款${ids.length>=40?"（只列前 40 款，可以打完整一點）":""}</div>`
+      :'<div class="card muted">找不到。很多遊戲只有日文或英文名稱，可以換個語言試試</div>';
   };
   if(catCache.has(q))return show(catCache.get(q));
   catTimer=setTimeout(async()=>{
     const words=q.normalize("NFKC").split(/[\s*%_,()"\\]+/).filter(Boolean);
     if(!words.length)return show([]);
     try{
-      const games=await api(`catalog?select=*&title=ilike.${encodeURIComponent("*"+words.join("*")+"*")}&order=release.desc.nullslast,nsuid&limit=40`);
-      catCache.set(q,games);show(games);
-    }catch(e){const box=$("#cat");if(box)box.innerHTML='<div class="card muted">完整目錄讀取失敗（還沒建立資料表的話，請先跑 catalog.sql）</div>'}
+      const found=await api(`catalog?select=*&title=ilike.${encodeURIComponent("*"+words.join("*")+"*")}&order=release.desc.nullslast,nsuid&limit=40`);
+      found.forEach(x=>{if(!data.extra.has(x.nsuid))addCatalog(x)});
+      const ids=found.map(x=>x.nsuid); await ensure(ids);
+      catCache.set(q,ids);show(ids);
+    }catch(e){const box=$("#cat");if(box)box.innerHTML=`<div class="card muted">搜尋失敗：${esc(e.message)}</div>`}
   },300);
-}
-function catRow(x){
-  const g=data.games.find(g=>Object.values(g.nsuid).includes(x.nsuid)); if(g)return gameRow(g);
-  const price=x.price==null?"":x.sale!=null?`<span class="price sale">${shown(x.sale,x.currency)}</span><span class="old">${shown(x.price,x.currency)}</span>`:`<span class="price">${shown(x.price,x.currency)}</span>`;
-  return otherRow(x.image,x.ns2,x.title,price,esc([{JP:"日本版",HK:"香港版",TW:"台灣版"}[x.region],x.release?.replace(/-/g,"/"),x.maker].filter(Boolean).join(" · ")));
 }
 const searchInput=(key,hint)=>`<input id="search" data-key="${key}" type="search" placeholder="${hint}" aria-label="${hint}" value="${esc(ui.q[key]||"")}">`;
 const found=(key,items,test)=>{const q=(ui.q[key]||"").trim();return q?items.filter(x=>test(q,x)):items};
@@ -222,7 +259,7 @@ const views={
   home(){
     const q=(ui.q.home||"").trim();
     if(q)return searchBox()+searchAll(q);
-    const hot=(data.popular?.[ui.hot]||[]).slice(0,3), favs=data.games.filter(g=>data.fav.has(g.jp_nsuid));
+    const hot=(data.popular?.[ui.hot]||[]).slice(0,3), favs=myGames(data.fav);
     return `${searchBox()}
     <div class="between"><h2>史低遊戲</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
@@ -241,13 +278,13 @@ const views={
     ${l.map(x=>hotRow(x)).join("")}`;
   },
   favorites(){
-    const all=data.games.filter(g=>data.fav.has(g.jp_nsuid)), f=found("favorites",all,gameMatch);
+    const all=myGames(data.fav), f=found("favorites",all,gameMatch);
     return `<h1>喜愛的遊戲</h1>${searchInput("favorites","搜尋喜愛的遊戲")}<div class="muted">共 ${f.length} 款</div>${list(f,all.length?"喜愛清單裡找不到":"還沒有喜愛的遊戲")}`;
   },
   purchased(){
-    const items=found("purchased",data.bought,(q,b)=>{const g=data.games.find(g=>g.jp_nsuid===b.jp_nsuid);return match(q,b.name,b.note)||(!!g&&gameMatch(q,g))});
-    return `<h1>已購買</h1>${searchInput("purchased","搜尋已購買的遊戲")}<div class="muted">共 ${items.length} 筆</div>${items.map(b=>{const g=data.games.find(g=>g.jp_nsuid===b.jp_nsuid);
-      return `<div class="card row">${cover(g&&art(g),g&&isNs2(g))}<div class="grow"><b class="clamp">${esc(b.name)}</b>
+    const items=found("purchased",data.bought,(q,b)=>{const g=findGame(b.jp_nsuid);return match(q,b.name,b.note)||(!!g&&gameMatch(q,g))});
+    return `<h1>已購買</h1>${searchInput("purchased","搜尋已購買的遊戲")}<div class="muted">共 ${items.length} 筆</div>${items.map(b=>{const g=findGame(b.jp_nsuid);
+      return `<div class="card row">${cover(g&&art(g),g&&isNs2(g))}<div class="grow"><a href="#/game/${esc(b.jp_nsuid)}"><b class="clamp">${esc(b.name)}</b></a>
       <div class="muted">${esc(b.bought_on)} · ${esc(NAMES[b.country]||b.country)}</div><div class="price">${money(b.price,b.currency)}</div>
       ${b.note?`<div class="muted">備註：${esc(b.note)}</div>`:""}</div><button data-act="unbuy" data-id="${b.id}">刪除</button></div>`}).join("")
       ||`<div class="card muted">${data.bought.length?"已購買清單裡找不到":"還沒有紀錄。到遊戲頁點「加入已購買」"}</div>`}`;
@@ -260,9 +297,23 @@ const views={
     <h2>要比價的國家（可複選）</h2>${Object.entries(NAMES).map(([c,l])=>`<div class="card between"><span>${l}</span><input type="checkbox" aria-label="${l}" style="width:24px;height:24px" data-country="${c}" ${s.countries.includes(c)?"checked":""}></div>`).join("")}
     ${data.rates?'<div class="muted">匯率來源：open.er-api.com，僅供參考</div>':'<div class="muted">目前讀不到匯率，價格顯示當地幣別</div>'}`;
   },
-  developer(name){return `<h1>${esc(name)}</h1><div class="muted">追蹤清單中的遊戲</div>${list(data.games.filter(g=>g.info?.publisher===name),"沒有其他遊戲")}`},
+  developer(name){
+    if(!data.dev[name]){
+      data.dev[name]="loading";
+      api(`catalog?select=*&maker=eq.${encodeURIComponent(name)}&order=release.desc.nullslast,nsuid&limit=40`)
+        .then(async r=>{r.forEach(x=>{if(!data.extra.has(x.nsuid))addCatalog(x)});const ids=r.map(x=>x.nsuid);await ensure(ids);data.dev[name]=ids;render()})
+        .catch(e=>{delete data.dev[name];toast(e.message)});
+    }
+    const ids=data.dev[name];
+    const games=[...new Set([...data.games.filter(g=>g.info?.publisher===name),...(Array.isArray(ids)?ids.map(findGame):[])])];
+    return `<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${esc(name)}</h1>${list(games,Array.isArray(ids)?"沒有其他遊戲":"載入中…")}`;
+  },
   game(id){
-    const g=data.games.find(g=>g.jp_nsuid===id); if(!g)return "<h1>找不到遊戲</h1>";
+    const g=findGame(id);
+    if(!g||Object.values(g.nsuid).some(n=>!data.priced.has(n))){
+      if(!data.asked.has("page"+id))ensure([id]).then(()=>{data.asked.add("page"+id);render()}).catch(e=>toast(e.message));
+      if(!g)return `<button data-act="back" style="align-self:flex-start">‹ 返回</button><div class="muted">${data.asked.has("page"+id)?"找不到這款遊戲":"載入中…"}</div>`;
+    }
     const i=g.info||{}, os=offers(g), visible=ui.allCountries?os:os.slice(0,3);
     const zh=c=>{const l=c==="JP"?i.languages:i.languages_hk; if(!l)return ""; const s=l.join(" ");
       return /zh_TW|繁/.test(s)?"繁中":/zh_CN|簡|简/.test(s)?"簡中":""}; // 台灣沿用香港資料
@@ -270,15 +321,15 @@ const views={
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px">':""}</div>
     <h1>${esc(title(g))}</h1>
-    <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button><button class="grow primary" data-act="buy">加入已購買</button></div>
-    ${ui.buying?buyForm(g,os):""}
+    <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button><button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button></div>
     <h2>各國價格</h2>
     ${visible.map(({c,p})=>`<div class="card col"><a href="#" data-act="open" data-v="${c}" class="between" aria-expanded="${ui.open===c}">
       <div><b>${NAMES[c]}</b> ${zh(c)?`<span class="tag zh">${zh(c)}</span>`:""} ${p.isLow?'<span class="tag low">史低</span>':""}
       <div class="muted">${p.sale!=null&&p.sale_end?"特價至 "+when(p.sale_end):"原價販售"}</div></div>
       <div style="text-align:right"><div class="price ${p.sale!=null?"sale":""}">${shown(p.now,p.currency)}</div>
       <div class="muted">${p.sale!=null?`${p.currency} ${num(p.now,p.currency)} · ↓${p.off}% <span class="old">${num(p.regular,p.currency)}</span>`:`${p.currency} ${num(p.now,p.currency)}`}</div></div></a>
-      ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">你選的國家目前沒有價格</div>'}
+      ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">目前沒有價格紀錄（新遊戲要等下一次每日更新）</div>'}
+    ${Object.keys(g.nsuid).length<3?'<div class="muted">這款目前只有部分地區的資料，跨國比價要等日版與港台版配對</div>':""}
     ${os.length>3?`<button data-act="all">${ui.allCountries?"收合":`查看所有國家（${os.length}）`}</button>`:""}
     <div class="tabs">${[["info","資訊"],["dlc","追加內容"],["media","影音"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
     ${tabs[ui.tab](i)}`;
@@ -301,7 +352,7 @@ const tabs={
 };
 function searchBox(){return `<h1>價格追蹤</h1>${searchInput("home","搜尋遊戲")}`}
 function chart(g,c,p){
-  const h=history(g,c), from=Date.parse(daysAgo(ui.range)), to=Date.parse(today());
+  const h=priceHistory(g,c), from=Date.parse(daysAgo(ui.range)), to=Date.parse(today());
   const before=h.filter(r=>Date.parse(r.day)<=from).pop();
   const pts=(before?[{t:from,v:eff(before)}]:[]).concat(h.filter(r=>Date.parse(r.day)>from).map(r=>({t:Date.parse(r.day),v:eff(r)})));
   pts.push({t:to,v:p.now});
@@ -318,16 +369,18 @@ function chart(g,c,p){
 }
 function buyForm(g,os){
   const o=os[0];
-  return `<form class="card col" id="buy"><h2>加入已購買</h2>
+  return `<form class="card col" id="buy"><h2>加入已購買</h2><b class="clamp">${esc(title(g))}</b>
   <label>購買日期<input name="bought_on" type="date" required value="${today()}"></label>
   <label>國家<select name="country">${Object.entries(NAMES).map(([c,l])=>`<option value="${c}" ${o?.c===c?"selected":""}>${l}</option>`).join("")}</select></label>
   <label>價格（所選國家的當地幣別）<input name="price" type="number" step="0.01" min="0" required value="${o?o.p.now:""}"></label>
   <label>備註<input name="note" maxlength="200"></label>
-  <button class="primary">儲存</button></form>`;
+  <div class="row"><button type="button" class="grow" data-act="close">取消</button><button class="grow primary">儲存</button></div></form>`;
 }
 
 /* ---------- 路由與事件 ---------- */
 let lastRoute="";
+function closeModal(){ui.buyId=null;const m=$("#modal");m.hidden=true;m.innerHTML=""}
+function openBuy(id){const g=findGame(id);if(!g)return;ui.buyId=id;const m=$("#modal");m.innerHTML=buyForm(g,offers(g));m.hidden=false}
 function render(){
   const app=$("#app"), nav=$("#nav");
   if(!BASE||/xxxx/.test(BASE+KEY)){app.innerHTML='<h1>還沒設定</h1><p>請在 config.js 填入 Project URL 和 Publishable key。</p>';return}
@@ -336,7 +389,7 @@ function render(){
   if(!data){app.textContent="載入中…";return}
   const [,page="home",arg=""]=location.hash.split("/");
   const route=page+"/"+arg;
-  if(route!==lastRoute){lastRoute=route;Object.assign(ui,{tab:"info",open:"",allCountries:false,more:false,buying:false});scrollTo(0,0)}
+  if(route!==lastRoute){lastRoute=route;Object.assign(ui,{tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
   app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg));
   nav.hidden=false;
   nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${l}</a>`).join("");
@@ -354,10 +407,9 @@ document.addEventListener("click",async ev=>{
   try{
     if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
-    else if(act==="more")ui.more=!ui.more; else if(act==="buy")ui.buying=!ui.buying;
+    else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
     else if(act==="reload")return start(); else if(act==="logout")return logout();
-    else if(act==="untracked")return toast("這款還沒加入追蹤清單。用 add.py 加入後，隔天就看得到詳細資料。");
     else if(act==="fav"){
       if(data.fav.has(id)){await api(`favorite?jp_nsuid=eq.${encodeURIComponent(id)}`,"DELETE");data.fav.delete(id)}
       else{await api("favorite","POST",{jp_nsuid:id});data.fav.add(id)}
@@ -375,11 +427,11 @@ document.addEventListener("submit",async ev=>{
   try{
     if(f.id==="login"){await auth("password",v);location.hash="#/home";await start()}
     else{
-      const g=data.games.find(g=>g.jp_nsuid===lastRoute.split("/")[1]);
+      const g=findGame(ui.buyId);
       const row={...v,price:+v.price,currency:{TW:"TWD",JP:"JPY",HK:"HKD"}[v.country],jp_nsuid:g.jp_nsuid,name:title(g)};
       const [saved]=await api("purchase","POST",row);
       data.bought.unshift(saved);data.bought.sort((a,b)=>b.bought_on.localeCompare(a.bought_on));
-      ui.buying=false;render();toast("已加入已購買");
+      closeModal();render();toast("已加入已購買");
     }
   }catch(e){toast(e.message);btn.disabled=false}
 });

@@ -42,6 +42,8 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#A6ABB5}
 .intro.short{max-height:7.5em;overflow:hidden}
 nav{position:fixed;left:0;right:0;bottom:0;background:#121316;border-top:1px solid #2A2D34;display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
 nav a{flex:1;max-width:130px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 8px;color:#A6ABB5;font-size:12px}
+nav a{position:relative}.count{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;height:18px;border-radius:9px;background:#FF8A80;color:#121316;font:700 11px/18px sans-serif;text-align:center;padding:0 4px}
+.card.alert{border:1px solid #FF8A80}
 nav a.on{color:#FF8A80;font-weight:700}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;z-index:5}
 #modal[hidden]{display:none}#modal form{width:100%;max-width:520px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 16px}
@@ -182,6 +184,7 @@ const when=iso=>new Intl.DateTimeFormat("zh-TW",{timeZone:ZONES[data.set.home],m
 /* ---------- 共用元件 ---------- */
 const title=g=>g.info?.name_zh||g.name;
 const isNs2=g=>g.info?.ns2||g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||!!data.popular?.switch2?.some(x=>x.nsuid===g.jp_nsuid);
+const platform=g=>isNs2(g)?"Nintendo Switch 2":"Nintendo Switch";
 const img=(src,cls="art")=>src&&/^https:\/\//.test(src)?`<img class="${cls}" src="${esc(src)}" alt="" loading="lazy">`:`<div class="ph"></div>`;
 const badge=on=>on?`<img class="ns2" src="switch2.png" alt="Switch 2">`:"";
 const cover=(src,ns2)=>`<div class="cover">${img(src)}${badge(ns2)}</div>`;
@@ -215,6 +218,13 @@ function favSort(games){ // 特價的在前（折扣大→小，同折扣價格�
     return o.p.sale!=null&&o.p.off>0?[0,-o.p.off,price]:[1,0,price]};
   return games.map(g=>[key(g),g]).sort(([a],[b])=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]).map(x=>x[1]);
 }
+const favSales=()=>myGames(data.fav).map(g=>offers(g).find(o=>o.p.sale!=null&&o.p.off>0)&&g).filter(Boolean);
+function saleBanner(){
+  const games=favSales(); if(!games.length)return "";
+  const off=Math.max(...games.flatMap(g=>offers(g).filter(o=>o.p.sale!=null).map(o=>o.p.off)));
+  return `<a class="card between alert" href="#/favorites"><span class="grow"><b>🔔 你喜愛的遊戲有 ${games.length} 款特價中</b>
+    <span class="muted" style="display:block">最高折扣 ↓${off}%</span></span><span class="muted">›</span></a>`;
+}
 const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
@@ -239,7 +249,7 @@ const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ �
 /* ---------- 搜尋 ---------- */
 const norm=t=>String(t??"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
 const match=(q,...fields)=>norm(fields.filter(Boolean).join("|")).includes(norm(q));
-const gameMatch=(q,g)=>match(q,g.name,g.info?.name_zh,g.info?.name_ja);
+const gameMatch=(q,g)=>match(q,g.name,g.info?.name_zh,g.info?.name_ja,g.info?.name_en);
 function searchAll(q){
   const rows=data.games.filter(g=>gameMatch(q,g));
   const seen=new Set(rows.flatMap(g=>[g.jp_nsuid,...Object.values(g.nsuid)]));
@@ -303,7 +313,7 @@ const views={
     const q=(ui.q.home||"").trim();
     if(q)return searchBox()+searchAll(q);
     const hot=(data.popular?.[ui.hot]||[]).slice(0,3), favs=favSort(myGames(data.fav));
-    return `${searchBox()}
+    return `${searchBox()}${saleBanner()}
     <div class="between"><h2>史低遊戲</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
     <div class="between"><h2>熱門遊戲</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
@@ -385,7 +395,7 @@ const views={
     const hero=art(g);
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px">':""}</div>
-    <h1>${esc(title(g))}</h1>
+    <div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
     <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?`（${countBought(g)} 次）`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}</div>
     <h2>各國價格</h2>
     ${visible.map(({c,p})=>`<div class="card col"><a href="#" data-act="open" data-v="${c}" class="between" aria-expanded="${ui.open===c}">
@@ -397,11 +407,11 @@ const views={
     ${Object.keys(g.nsuid).length<3?'<div class="muted">這款目前只有部分地區的資料，跨國比價要等日版與港台版配對</div>':""}
     ${os.length>3?`<button data-act="all">${ui.allCountries?"收合":`查看所有國家（${os.length}）`}</button>`:""}
     <div class="tabs">${[["info","資訊"],["dlc","相關內容"],["media","影音"],["buy","購買資訊"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
-    ${ui.tab==="buy"?buyInfo(g):ui.tab==="dlc"?relatedTab(g):tabs[ui.tab](i)}`;
+    ${ui.tab==="buy"?buyInfo(g):ui.tab==="dlc"?relatedTab(g):tabs[ui.tab](i,g)}`;
   }
 };
 const tabs={
-  info(i){
+  info(i,g){
     const intro=i.intro_zh||[i.intro_ja,i.intro_en].filter(Boolean).join("\n\n");
     const row=(k,v)=>`<div class="between" style="padding:6px 0;align-items:flex-start"><span class="muted" style="flex:none">${k}</span><span style="text-align:right">${v||"未提供"}</span></div>`;
     const LANG={ja:"日文",en:"英文",fr:"法文",de:"德文",it:"義大利文",es:"西班牙文",ko:"韓文",ru:"俄文",nl:"荷蘭文",pt:"葡萄牙文",pl:"波蘭文",th:"泰文",ar:"阿拉伯文",zh_CN:"簡體中文",zh_TW:"繁體中文"};
@@ -413,7 +423,8 @@ const tabs={
     return `${intro?`<div class="card col"><h2>遊戲介紹</h2><p class="intro ${ui.more?"":"short"}">${esc(intro)}</p><button data-act="more">${ui.more?"收合":"顯示全部"}</button></div>`:""}
     <div class="card">${row("上市日期",esc(i.release_date))}
     ${row("開發 / 發行商",i.publisher?`<a style="color:#7DB7FF" href="#/developer/${encodeURIComponent(i.publisher)}">${esc(i.publisher)} ›</a>`:"")}
-    ${row("中文名稱",esc(i.name_zh))}${row("日文名稱",esc(i.name_ja))}
+    ${row("中文名稱",esc(i.name_zh))}${row("英文名稱",esc(i.name_en))}${row("日文名稱",esc(i.name_ja))}
+    ${row("平台",platform(g))}
     ${langRows}${row("遊玩人數",i.players?.length?esc(i.players.join("、"))+" 人":"")}</div>`;
   },
   media(i){const name=i.name_zh||i.name_ja||"";
@@ -525,7 +536,8 @@ function render(){
     lastRoute=route;Object.assign(ui,{tab:sub==="buy"?"buy":keep?ui.tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
   app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg),sub);
   nav.hidden=false;
-  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span></a>`).join("");
+  const sales=favSales().length;
+  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款特價中">${sales}</i>`:""}</a>`).join("");
 }
 async function start(){
   render(); if(!session||!BASE)return;

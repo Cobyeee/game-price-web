@@ -133,9 +133,9 @@ function guestApi(path,method,body){
   if(method!=="GET"){delete d.declined;try{localStorage.setItem("guest",JSON.stringify(d))}catch(e){throw new Error("這個瀏覽器無法儲存資料（無痕模式或空間已滿）")}}
   return out;
 }
-async function moveGuestData(){ // 訪客改用 Google 登入時，把紀錄搬進帳號
+async function moveGuestData(){ // 訪客改用 Google 登入時，把記錄搬進帳號
   const d=guestData(); if(d.declined||(!d.fav.length&&!d.bought.length))return;
-  if(!confirm(`這台裝置有訪客紀錄（喜愛 ${d.fav.length} 款、購買 ${d.bought.length} 筆），要搬到你的帳號嗎？`))return save("guest",{...d,declined:true}); // 不搬就保留在裝置上，不再一直問
+  if(!confirm(`這台裝置有訪客記錄（喜愛 ${d.fav.length} 款、購買 ${d.bought.length} 筆），要搬到你的帳號嗎？`))return save("guest",{...d,declined:true}); // 不搬就保留在裝置上，不再一直問
   try{
     for(const jp_nsuid of d.fav)await api("favorite","POST",{jp_nsuid});
     for(const {id,user_id,...row} of d.bought){
@@ -144,7 +144,7 @@ async function moveGuestData(){ // 訪客改用 Google 登入時，把紀錄搬�
     }
     if(d.set){const mine=(await api("settings?select=data"))[0]?.data;
       await api("settings?on_conflict=user_id","POST",{data:{...d.set,...mine,targets:{...d.set.targets,...mine?.targets}}})}
-    save("guest",null);toast("訪客紀錄已搬到帳號");
+    save("guest",null);toast("訪客記錄已搬到帳號");
   }catch(e){toast("搬移沒有完成，下次登入會再詢問："+e.message)}
 }
 async function api(path,method="GET",body){
@@ -194,7 +194,7 @@ function loginPage(){
     googleOn?(CLIENT_ID?`<div id="gbtn" style="display:flex;justify-content:center;min-height:44px">${window.gsiFailed?redirect:""}</div>`:redirect)
     :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}
     <button data-act="guest">先不登入，直接使用</button>
-    <div class="muted" style="text-align:center">不登入的話，喜愛和購買紀錄只存在這台裝置，清除瀏覽資料後會消失</div>`;
+    <div class="muted" style="text-align:center">不登入的話，喜愛和購買記錄只存在這台裝置，清除瀏覽資料後會消失</div>`;
 }
 /* 有設定 GOOGLE_CLIENT_ID 時用 Google 的按鈕：授權畫面顯示本站網址，而不是 supabase.co */
 function mountGoogle(){
@@ -239,7 +239,7 @@ async function loadData(){
       .flatMap(l=>(l||[]).slice(0,3)).map(x=>x.nsuid)]);
   if(!old){data.loading=true;render()} // 第一次打開：先出現畫面，價格隨後補上
   await pending;data.loading=false;
-  for(const id of [...data.fav]){ // 配對後遊戲改用日版編號，舊的喜愛紀錄跟著換
+  for(const id of [...data.fav]){ // 配對後遊戲改用日版編號，舊的喜愛記錄跟著換
     const now=findGame(id)?.jp_nsuid; if(!now||now===id)continue;
     try{
       if(!data.fav.has(now)){await api("favorite","POST",{jp_nsuid:now});data.fav.add(now)}
@@ -269,7 +269,7 @@ function fallbackGame(id,nsuid,name,info){ // 目錄裡還沒有的熱門／新�
   return data.extra.get(id);
 }
 const chunks=a=>Array.from({length:Math.ceil(a.length/80)},(_,i)=>a.slice(i*80,i*80+80));
-async function ensure(ids){ // 把需要的遊戲資料與價格紀錄抓回來
+async function ensure(ids){ // 把需要的遊戲資料與價格記錄抓回來
   ids=[...new Set(ids.filter(x=>/^\w+$/.test(x||"")))];
   const unknown=ids.filter(id=>!data.asked.has(id)&&!tracked(id)&&!data.extra.has(id));
   const store=data; // 同時發出多個查詢，比一個接一個快
@@ -333,7 +333,7 @@ const CART='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="
 const sameGame=(g,b)=>b.jp_nsuid===g.jp_nsuid||Object.values(g.nsuid).includes(b.jp_nsuid);
 const boughtOf=g=>data.bought.filter(b=>sameGame(g,b));
 const countBought=g=>boughtOf(g).length;
-const cartBtn=g=>{const on=countBought(g)>0;return `<button class="heart cart ${on?"on":""}" data-act="${on?"viewbuy":"buy"}" data-id="${esc(g.jp_nsuid)}" aria-label="${on?"查看購買紀錄":"加入已購買"}">${CART}</button>`};
+const cartBtn=g=>{const on=countBought(g)>0;return `<button class="heart cart ${on?"on":""}" data-act="${on?"viewbuy":"buy"}" data-id="${esc(g.jp_nsuid)}" aria-label="${on?"查看購買記錄":"加入已購買"}">${CART}</button>`};
 function gameRow(g,opt={}){
   const o=offers(g)[0];
   let body;
@@ -485,7 +485,7 @@ function searchCatalog(q,seen,localCount){
 const searchInput=(key,hint)=>`<input id="search" data-key="${key}" type="search" placeholder="${hint}" aria-label="${hint}" value="${esc(ui.q[key]||"")}">`;
 const found=(key,items,test)=>{const q=(ui.q[key]||"").trim();return q?items.filter(x=>test(q,x)):items};
 
-/* ---------- 購買紀錄 ---------- */
+/* ---------- 購買記錄 ---------- */
 const VERSIONS=["亞版","日版","美版","歐版"];
 const CUR={TW:"TWD",JP:"JPY",HK:"HKD"};
 const isCard=b=>b.method==="physical";
@@ -547,11 +547,11 @@ const views={
       return `<div class="card row"><a class="row grow" href="#/game/${esc(b.jp_nsuid)}/buy">${cover(g&&art(g),g&&isNs2(g))}<div class="grow"><b class="clamp">${esc(b.name)}</b>
       <div class="muted">${esc(b.bought_on)} · ${esc(howBought(b))}</div>${paid(b)}${g?nowLine(g,b):""}
       ${b.note?`<div class="muted">備註：${esc(b.note)}</div>`:""}</div></a><button data-act="unbuy" data-id="${b.id}">刪除</button></div>`}).join("")
-      ||`<div class="card muted">${data.bought.length?"沒有符合的紀錄":"還沒有紀錄。點遊戲旁的購物車加入"}</div>`}`;
+      ||`<div class="card muted">${data.bought.length?"沒有符合的記錄":"還沒有記錄。點遊戲旁的購物車加入"}</div>`}`;
   },
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
-    return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">紀錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>`}
+    return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>`}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
@@ -611,7 +611,7 @@ const views={
       <div class="muted">${p.sale!=null&&p.sale_end?"特價至 "+when(p.sale_end):"原價販售"}</div></div>
       <div style="text-align:right"><div class="price ${p.sale!=null?"sale":""}">${shown(p.now,p.currency)}</div>
       <div class="muted">${p.sale!=null?`${p.currency} ${num(p.now,p.currency)} · ↓${p.off}% <span class="old">${num(p.regular,p.currency)}</span>`:`${p.currency} ${num(p.now,p.currency)}`}</div></div></a>
-      ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">目前沒有價格紀錄（新遊戲要等下一次每日更新）</div>'}
+      ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">目前沒有價格記錄（新遊戲要等下一次每日更新）</div>'}
     ${Object.keys(g.nsuid).length<3?'<div class="muted">這款目前只有部分地區的資料，跨國比價要等日版與港台版配對</div>':""}
     ${os.length>3?`<button data-act="all">${ui.allCountries?"收合":`查看所有國家（${os.length}）`}</button>`:""}
     <div class="tabs">${[["info","資訊"],["dlc","相關內容"],["media","影音"],["buy","購買資訊"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
@@ -669,8 +669,8 @@ function buyInfo(g){
     ${isCard(b)?row("版本",esc(b.version||"未填")):row("國家",esc(NAMES[b.country]||b.country||"未填"))}
     ${row("購買金額",b.price==null?"未填":esc(money(b.price,b.currency)))}${row("備註",esc(b.note||"無"))}
     ${nowLine(g,b)}<div class="row"><button class="grow" data-act="editbuy" data-id="${b.id}">編輯</button><button class="grow" data-act="unbuy" data-id="${b.id}">刪除</button></div></div>`).join("")
-    +(mine.length?`<button data-act="buy" data-id="${esc(g.jp_nsuid)}">＋ 再新增一筆購買紀錄</button>`
-    :'<div class="card muted">還沒有購買紀錄，按上面的「加入已購買」新增</div>');
+    +(mine.length?`<button data-act="buy" data-id="${esc(g.jp_nsuid)}">＋ 再新增一筆購買記錄</button>`
+    :'<div class="card muted">還沒有購買記錄，按上面的「加入已購買」新增</div>');
 }
 function searchBox(){return `<h1>價格追蹤</h1>${searchInput("home","搜尋遊戲")}`}
 function chart(g,c,p){
@@ -687,7 +687,7 @@ function chart(g,c,p){
   <path d="${d}" fill="none" style="stroke:var(--blue)" stroke-width="3"/><circle cx="${x(to)}" cy="${y(p.now)}" r="5" style="fill:var(--amber)"/></svg>
   <div class="between muted"><span>${new Date(start).toISOString().slice(0,10)}</span><span>${today()}</span></div>
   <div class="between"><span class="muted">近兩年收錄最低</span><b style="text-align:right">${money(p.low,p.currency)}${p.currency!==data.set.currency&&convert(p.low,p.currency)!=null?`（${shown(p.low,p.currency)}）`:""}</b></div>
-  <div class="muted">曲線與最低價以當地幣別計算；紀錄從 ${h[0].day} 開始</div>`;
+  <div class="muted">曲線與最低價以當地幣別計算；記錄從 ${h[0].day} 開始</div>`;
 }
 const CURRENCIES=["TWD","JPY","HKD","USD"];
 function buyForm(g,os,b){
@@ -695,7 +695,7 @@ function buyForm(g,os,b){
   const card=b?isCard(b):false, country=b?.country||o?.c||data.set.home;
   const seg=(v,l,on)=>`<label class="seg"><input type="radio" name="method" value="${v}" ${on?"checked":""}><span>${l}</span></label>`;
   const price=b?b.price??"":o?o.p.now:"";
-  return `<form class="card col" id="buy" data-record="${b?.id??""}"><h2>${b?"編輯購買紀錄":"加入已購買"}</h2><b class="clamp">${esc(title(g))}</b>
+  return `<form class="card col" id="buy" data-record="${b?.id??""}"><h2>${b?"編輯購買記錄":"加入已購買"}</h2><b class="clamp">${esc(title(g))}</b>
   <label>購買日期<input name="bought_on" type="date" required value="${b?.bought_on||today()}"></label>
   <div class="muted">購買方式</div><div class="row">${seg("physical","實體卡",card)}${seg("digital","數位版",!card)}</div>
   <label data-for="physical" ${card?"":"hidden"}>版本<select name="version">${VERSIONS.map(v=>opt(v,v,b?.version||"亞版")).join("")}</select></label>
@@ -776,7 +776,7 @@ document.addEventListener("click",async ev=>{
       if(data.fav.has(id)){await api(`favorite?jp_nsuid=eq.${encodeURIComponent(id)}`,"DELETE");data.fav.delete(id)}
       else{await api("favorite","POST",{jp_nsuid:id});data.fav.add(id)}
     }else if(act==="unbuy"){
-      if(!confirm("要刪除這筆購買紀錄嗎？"))return;
+      if(!confirm("要刪除這筆購買記錄嗎？"))return;
       await api(`purchase?id=eq.${+id}`,"DELETE");data.bought=data.bought.filter(b=>b.id!==+id);
     }
     render();

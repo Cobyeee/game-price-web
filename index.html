@@ -110,13 +110,51 @@ async function auth(type,body){
   session={access:j.access_token,refresh:j.refresh_token,email:j.user?.email,expires:Date.now()+(j.expires_in-60)*1000};
   save("session",session);
 }
+/* ---------- 訪客模式：喜愛、購買、設定只存在這台裝置 ---------- */
+const guestData=()=>({fav:[],bought:[],set:null,...load("guest")});
+function guestApi(path,method,body){
+  const d=guestData(), [table,query=""]=path.split("?"), q=new URLSearchParams(query);
+  const eq=k=>q.get(k)?.replace(/^eq\./,"");
+  let out=[];
+  if(table==="favorite"){
+    if(method==="POST"){if(!d.fav.includes(body.jp_nsuid))d.fav.push(body.jp_nsuid)}
+    else if(method==="DELETE")d.fav=d.fav.filter(x=>x!==eq("jp_nsuid"));
+    else out=d.fav.map(jp_nsuid=>({jp_nsuid}));
+  }else if(table==="purchase"){
+    const id=+eq("id");
+    if(method==="POST"){const row={...body,id:Date.now()};d.bought.push(row);out=[row]}
+    else if(method==="PATCH"){const row=d.bought.find(b=>b.id===id);Object.assign(row,body);out=[{...row}]}
+    else if(method==="DELETE")d.bought=d.bought.filter(b=>b.id!==id);
+    else{const from=+q.get("offset")||0;
+      out=[...d.bought].sort((a,b)=>b.bought_on.localeCompare(a.bought_on)||b.id-a.id).slice(from,from+(+q.get("limit")||1000))}
+  }else{
+    if(method==="POST")d.set=body.data; else out=d.set?[{data:d.set}]:[];
+  }
+  if(method!=="GET"){delete d.declined;try{localStorage.setItem("guest",JSON.stringify(d))}catch(e){throw new Error("這個瀏覽器無法儲存資料（無痕模式或空間已滿）")}}
+  return out;
+}
+async function moveGuestData(){ // 訪客改用 Google 登入時，把紀錄搬進帳號
+  const d=guestData(); if(d.declined||(!d.fav.length&&!d.bought.length))return;
+  if(!confirm(`這台裝置有訪客紀錄（喜愛 ${d.fav.length} 款、購買 ${d.bought.length} 筆），要搬到你的帳號嗎？`))return save("guest",{...d,declined:true}); // 不搬就保留在裝置上，不再一直問
+  try{
+    for(const jp_nsuid of d.fav)await api("favorite","POST",{jp_nsuid});
+    for(const {id,user_id,...row} of d.bought){
+      await api("purchase","POST",row);
+      const left=guestData();left.bought=left.bought.filter(b=>b.id!==id);save("guest",left); // 中斷重試時不會重複
+    }
+    if(d.set){const mine=(await api("settings?select=data"))[0]?.data;
+      await api("settings?on_conflict=user_id","POST",{data:{...d.set,...mine,targets:{...d.set.targets,...mine?.targets}}})}
+    save("guest",null);toast("訪客紀錄已搬到帳號");
+  }catch(e){toast("搬移沒有完成，下次登入會再詢問："+e.message)}
+}
 async function api(path,method="GET",body){
+  if(session.guest&&/^(favorite|purchase|settings)\b/.test(path))return guestApi(path,method,body);
   if(Date.now()>session.expires){
     try{await auth("refresh_token",{refresh_token:session.refresh})}
     catch(e){if(e.status>=400&&e.status<500)logout();throw e}
   }
   const r=await fetch(`${BASE}/rest/v1/${path}`,{method,body:body?JSON.stringify(body):undefined,
-    headers:{apikey:KEY,Authorization:`Bearer ${session.access}`,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=representation"}});
+    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=representation"}});
   const t=await r.text();
   if(!r.ok)throw new Error(`資料庫錯誤 ${r.status}：${t.slice(0,150)}`);
   return t?JSON.parse(t):[];
@@ -154,7 +192,9 @@ function loginPage(){
   const redirect=`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a>`;
   return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${
     googleOn?(CLIENT_ID?`<div id="gbtn" style="display:flex;justify-content:center;min-height:44px">${window.gsiFailed?redirect:""}</div>`:redirect)
-    :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}`;
+    :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}
+    <button data-act="guest">先不登入，直接使用</button>
+    <div class="muted" style="text-align:center">不登入的話，喜愛和購買紀錄只存在這台裝置，清除瀏覽資料後會消失</div>`;
 }
 /* 有設定 GOOGLE_CLIENT_ID 時用 Google 的按鈕：授權畫面顯示本站網址，而不是 supabase.co */
 function mountGoogle(){
@@ -511,7 +551,7 @@ const views={
   },
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
-    return `<h1>設定</h1><div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
+    return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">紀錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>`}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
@@ -713,7 +753,7 @@ async function start(){
   if(session)data=readCache();
   if(data)applyTheme(data.set.theme);
   render(); if(!session){checkGoogle();return}
-  try{await loadData();saveCache();render()}
+  try{if(!session.guest)await moveGuestData();await loadData();saveCache();render()}
   catch(e){if(!session)return render();
     if(data?.games){toast("更新失敗，顯示的是上次的資料");return}
     $("#app").innerHTML=`<h1>讀取失敗</h1><p>${esc(e.message)}</p><button data-act="reload">重試</button> <button data-act="logout">登出</button>`}
@@ -727,6 +767,7 @@ document.addEventListener("click",async ev=>{
   try{
     if(act==="from")ui.from=v; else if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
+    else if(act==="guest"){session={guest:true,email:"guest"};save("session",session);location.hash="#/home";return start()}
     else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
     else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";

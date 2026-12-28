@@ -63,6 +63,7 @@ button.done{border-color:var(--blue);color:var(--blue);font-weight:700}
 .link{color:var(--blue)}
 .google{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;font-weight:700;background:var(--card)}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:center}
+.tabs.sub{gap:0;border-bottom:1px solid var(--line)}.tabs.sub button{border:0;border-radius:0;background:none;color:var(--muted);border-bottom:3px solid transparent}.tabs.sub button.on{background:none;color:var(--text);border-bottom:3px solid var(--red);font-weight:700}
 </style>
 </head>
 <body>
@@ -119,7 +120,7 @@ async function all(path){ // 分頁讀取，避免超過單次上限
 function logout(){session=null;data=null;save("session",null);save("cache",null);render();checkGoogle()}
 
 /* ---------- Google 登入 ---------- */
-let google=false, loginError="";
+let google=false, googleNote="", loginError="";
 function fromRedirect(){ // Google 登入完回到本頁，登入資料放在網址 # 後面
   if(!/^#(access_token|error)=/.test(location.hash))return;
   const p=new URLSearchParams(location.hash.slice(1));
@@ -133,13 +134,17 @@ function fromRedirect(){ // Google 登入完回到本頁，登入資料放在網
 }
 const googleUrl=()=>`${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(location.origin+location.pathname)}`;
 async function checkGoogle(){ // 後台開啟 Google 登入後，按鈕才會出現
-  try{google=!!(await (await fetch(`${BASE}/auth/v1/settings`,{headers:{apikey:KEY}})).json()).external?.google}catch(e){}
+  try{const r=await fetch(`${BASE}/auth/v1/settings`,{headers:{apikey:KEY}});
+    if(!r.ok)throw new Error(r.status);
+    google=!!(await r.json()).external?.google;
+    googleNote=google?"":"Google 登入還沒在 Supabase 開啟";
+  }catch(e){googleNote="暫時無法確認 Google 登入狀態（"+e.message+"）"}
   if(!session)render();
 }
 function loginPage(){
   const form=`<form class="col" id="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>密碼<input name="password" type="password" required autocomplete="current-password"></label><button class="primary">登入</button></form>`;
   return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${google
-    ?`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a><details><summary class="muted">改用 Email 登入</summary>${form}</details>`:form}`;
+    ?`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a><details><summary class="muted">改用 Email 登入</summary>${form}</details>`:`${form}${googleNote?`<div class="muted">${esc(googleNote)}</div>`:""}`}`;
 }
 
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
@@ -349,13 +354,12 @@ function spending(list){
       +section("依版本／商店",group(b=>isCard(b)?"實體 · "+(b.version||"未填版本"):"數位 · "+(NAMES[b.country]||b.country||"未填"))):""}
     <div class="muted">外幣以今天匯率換算${noPrice?`；${noPrice} 筆沒填金額，未計入`:""}${noRate?`；${noRate} 筆目前無法換算，未計入`:""}</div></div>`;
 }
-const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
+const hotTabs=()=>`<div class="tabs sub">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
 const jpName=()=>data.popular?.source==="EU"?"歐洲":"日本";
 const hotList=()=>(ui.from==="hk"?data.popular?.hk:data.popular)?.[ui.hot]||[];
 const regionTabs=()=>`<div class="tabs">${[["hk","香港熱門"],["jp",jpName()+"熱門"]].map(([k,l])=>`<button class="${ui.from===k?"on":""}" data-act="from" data-v="${k}">${l}</button>`).join("")}</div>`;
-const hotSource=()=>ui.from==="hk"?"香港任天堂網頁排行（只列遊戲本體）":`${jpName()} eShop 下載排行`;
 const HOT_EMPTY='<div class="card muted">還沒有資料，等下一次每日更新</div>';
 
 const REL={new:"新上架",upcoming:"即將發售"};
@@ -450,7 +454,7 @@ const views={
     <div class="between"><h2>史低遊戲</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
     <div class="between"><h2>熱門遊戲</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
-    ${regionTabs()}<div class="muted">${hotSource()}</div>${hotTabs()}
+    ${regionTabs()}${hotTabs()}
     ${hot.map(x=>hotRow(x)).join("")||HOT_EMPTY}
     ${relBlock("new")}${relBlock("upcoming")}
     <h2>喜愛的遊戲</h2>${list(favs,"還沒有喜愛的遊戲，點愛心加入")}`;
@@ -462,7 +466,7 @@ const views={
   popular(){
     const l=hotList();
     need(l.map(x=>x.nsuid));
-    return `<h1>熱門遊戲</h1>${regionTabs()}<div class="muted">${hotSource()} · 共 ${l.length} 筆</div>${hotTabs()}
+    return `<h1>熱門遊戲</h1>${regionTabs()}${hotTabs()}
     ${l.map(x=>hotRow(x)).join("")||HOT_EMPTY}`;
   },
   favorites(){

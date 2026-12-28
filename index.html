@@ -61,8 +61,6 @@ button.done{border-color:var(--blue);color:var(--blue);font-weight:700}
 #toast{z-index:6;position:fixed;left:16px;right:16px;bottom:80px;max-width:488px;margin:0 auto;background:var(--text);color:var(--bg);border-radius:12px;padding:12px 16px;display:none}
 .card{box-shadow:var(--shade)}
 .link{color:var(--blue)}
-.google{display:flex;align-items:center;justify-content:center;gap:10px;min-height:48px;font-weight:700;background:var(--card)}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:center}
 .tabs.sub{gap:0;border-bottom:1px solid var(--line)}.tabs.sub button{border:0;border-radius:0;background:none;color:var(--muted);border-bottom:3px solid transparent}.tabs.sub button.on{background:none;color:var(--text);border-bottom:3px solid var(--red);font-weight:700}
 .loader{display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:28vh}
 .loader svg{width:76px;height:76px;transform-origin:30% 20%;animation:swing 1.4s ease-in-out infinite}
@@ -71,6 +69,16 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;justify-c
 @keyframes swing{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
 @keyframes hop{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-9px)}}
 @media (prefers-reduced-motion:reduce){.loader svg,.dots i{animation:none}}
+.login{display:flex;flex-direction:column;align-items:center;gap:22px;text-align:center;padding-top:6vh}
+.login .logo{width:88px;height:88px;border-radius:22px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.login h1{font-size:30px}.login p{margin:4px 0 0;font-size:15px}
+.features{list-style:none;margin:0;padding:16px 18px;background:var(--card);border-radius:18px;box-shadow:var(--shade);width:100%;max-width:360px;text-align:left;display:flex;flex-direction:column;gap:12px}
+.features li{display:flex;gap:12px}
+.actions{width:100%;max-width:360px;display:flex;flex-direction:column;gap:14px}
+#gbtn{color-scheme:light;display:flex;justify-content:center;min-height:44px}
+.gredirect{display:flex;align-items:center;justify-content:center;gap:10px;height:44px;border-radius:999px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600}
+.or{display:flex;align-items:center;gap:12px;color:var(--faint);font-size:13px}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+.actions .guest{border-radius:999px;background:none}
 </style>
 </head>
 <body>
@@ -189,12 +197,18 @@ async function checkGoogle(){ // 後台開啟 Google 登入後，按鈕才會出
   if(!session)render();
 }
 function loginPage(){
-  const redirect=`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a>`;
-  return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${
-    googleOn?(CLIENT_ID?`<div id="gbtn" style="display:flex;justify-content:center;min-height:44px">${window.gsiFailed?redirect:""}</div>`:redirect)
-    :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}
-    <button data-act="guest">先不登入，直接使用</button>
-    <div class="muted" style="text-align:center">不登入的話，喜愛和購買記錄只存在這台裝置，清除瀏覽資料後會消失</div>`;
+  const g='<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.600 1.2 9.100 3.600l6.800-6.800C35.800 2.400 30.300 0 24 0 14.600 0 6.500 5.400 2.600 13.200l7.900 6.200C12.400 13.700 17.700 9.5 24 9.5z"/><path fill="#4285F4" d="M46.100 24.500c0-1.6-.1-3.100-.4-4.500H24v9h12.400c-.5 2.9-2.100 5.300-4.6 6.9l7.6 5.9c4.400-4.100 6.700-10.100 6.700-17.3z"/><path fill="#FBBC05" d="M10.500 28.600c-.5-1.4-.8-3-.8-4.600s.3-3.2.8-4.6l-7.9-6.2C1 16.500 0 20.100 0 24s1 7.5 2.6 10.800z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.8l-7.6-5.9c-2.100 1.4-4.9 2.300-8.3 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.500 42.6 14.600 48 24 48z"/></svg>';
+  const redirect=`<a class="gredirect" href="${esc(googleUrl())}">${g}使用 Google 帳號繼續</a>`;
+  return `<div class="login">
+    <img src="icon.png" alt="" class="logo" onerror="this.remove()">
+    <div><h1>價格追蹤</h1><p class="muted">Switch 遊戲各國 eShop 比價</p></div>
+    <ul class="features"><li><span>💰</span>台灣、日本、香港價格一次比較</li><li><span>🔔</span>喜愛的遊戲特價、到達目標價提醒</li><li><span>🧾</span>記下買過的遊戲和花費</li></ul>
+    <div class="actions">${loginError?`<div class="card">${esc(loginError)}</div>`:""}${
+      googleOn?(CLIENT_ID?`<div id="gbtn">${window.gsiFailed?redirect:""}</div>`:redirect)
+      :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}
+      <div class="or">或</div>
+      <button class="guest" data-act="guest">先不登入，直接使用</button>
+      <div class="muted">不登入的話，喜愛和購買記錄只存在這台裝置，清除瀏覽資料後會消失</div></div></div>`;
 }
 /* 有設定 GOOGLE_CLIENT_ID 時用 Google 的按鈕：授權畫面顯示本站網址，而不是 supabase.co */
 function mountGoogle(){
@@ -209,7 +223,7 @@ function mountGoogle(){
     try{await auth("id_token",{provider:"google",id_token:credential});loginError="";location.hash="#/home";await start()}
     catch(e){loginError=e.message;render()}
   }});
-  window.google.accounts.id.renderButton(box,{theme:"outline",size:"large",text:"continue_with",locale:"zh-TW",width:Math.min(box.clientWidth||320,400)});
+  window.google.accounts.id.renderButton(box,{theme:data?.set?.theme==="light"||document.documentElement.dataset.theme==="light"?"outline":"filled_blue",size:"large",shape:"pill",text:"continue_with",logo_alignment:"center",locale:"zh-TW",width:Math.min(box.clientWidth||320,360)});
 }
 
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */

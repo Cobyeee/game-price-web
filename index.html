@@ -96,10 +96,9 @@ function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";cl
 
 /* ---------- Supabase ---------- */
 async function auth(type,body){
-  const r=await fetch(`${BASE}/auth/v1/${type==="signup"?"signup":"token?grant_type="+type}`,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const r=await fetch(`${BASE}/auth/v1/token?grant_type=${type}`,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));
   if(!r.ok){const e=new Error(j.msg||j.error_description||j.message||`登入失敗（${r.status}）`);e.status=r.status;throw e}
-  if(!j.access_token)throw new Error("請到信箱點確認連結，再回來登入"); // 後台要求驗證 Email 時
   session={access:j.access_token,refresh:j.refresh_token,email:j.user?.email,expires:Date.now()+(j.expires_in-60)*1000};
   save("session",session);
 }
@@ -144,14 +143,10 @@ async function checkGoogle(){ // 後台開啟 Google 登入後，按鈕才會出
   if(!session)render();
 }
 function loginPage(){
-  const up=ui.signup;
-  const form=`<form class="col" id="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>${up?"設定密碼（至少 6 個字）":"密碼"}<input name="password" type="password" required ${up?'minlength="6" autocomplete="new-password"':'autocomplete="current-password"'}></label><button class="primary">${up?"註冊":"登入"}</button></form>
-    <button data-act="signup">${up?"已經有帳號？登入":"還沒有帳號？註冊"}</button>`;
   const redirect=`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a>`;
-  return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${googleOn
-    ?`${CLIENT_ID?`<div id="gbtn" style="display:flex;justify-content:center;min-height:44px">${window.gsiFailed?redirect:""}</div>`:redirect}
-      <details ${ui.signup!=null?"open":""}><summary class="muted">改用 Email</summary><div class="col">${form}</div></details>`
-    :`${form}${googleNote?`<div class="muted">${esc(googleNote)}</div>`:""}`}`;
+  return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${
+    googleOn?(CLIENT_ID?`<div id="gbtn" style="display:flex;justify-content:center;min-height:44px">${window.gsiFailed?redirect:""}</div>`:redirect)
+    :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}`;
 }
 /* 有設定 GOOGLE_CLIENT_ID 時用 Google 的按鈕：授權畫面顯示本站網址，而不是 supabase.co */
 function mountGoogle(){
@@ -724,7 +719,7 @@ document.addEventListener("click",async ev=>{
   try{
     if(act==="from")ui.from=v; else if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
-    else if(act==="signup")ui.signup=!ui.signup; else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
+    else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
     else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
     else if(act==="reload")return start(); else if(act==="logout")return logout();
@@ -743,8 +738,7 @@ document.addEventListener("submit",async ev=>{
   const f=ev.target, v=Object.fromEntries(new FormData(f)), btn=f.querySelector("button");
   btn.disabled=true;
   try{
-    if(f.id==="login"){await auth(ui.signup?"signup":"password",v);ui.signup=null;loginError="";location.hash="#/home";await start()}
-    else if(f.id==="target"){
+    if(f.id==="target"){
       const id=f.dataset.id, amount=v.amount===""?0:+v.amount, targets={...data.set.targets};
       if(amount>0)targets[id]={amount,currency:v.currency};else delete targets[id];
       const before=data.set.targets; data.set.targets=targets;

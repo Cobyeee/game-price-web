@@ -79,7 +79,7 @@ const BASE=(window.CONFIG?.SUPABASE_URL||"").trim().replace(/\/+$/,"");
 const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
 const DEFAULTS={theme:"dark",currency:"TWD",home:"TW",countries:["TW","JP","HK"]};
 let session=load("session"), data=null;
-const ui={q:{},psort:"date_desc",hot:"switch2",tab:"info",open:"",range:30,allCountries:false,more:false,filter:{},relN:30};
+const ui={q:{},psort:"date_desc",hot:"switch2",from:"hk",tab:"info",open:"",range:30,allCountries:false,more:false,filter:{},relN:30};
 function applyTheme(t){
   const light=t==="light";
   if(light)document.documentElement.dataset.theme="light";else delete document.documentElement.dataset.theme;
@@ -165,7 +165,7 @@ async function loadData(){
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
   await ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
-    ...[data.popular?.switch2,data.popular?.switch,data.releases?.new,data.releases?.upcoming]
+    ...[data.popular?.hk?.switch2,data.popular?.hk?.switch,data.popular?.switch2,data.popular?.switch,data.releases?.new,data.releases?.upcoming]
       .flatMap(l=>(l||[]).slice(0,3)).map(x=>x.nsuid)]);
   for(const id of [...data.fav]){ // 配對後遊戲改用日版編號，舊的喜愛紀錄跟著換
     const now=findGame(id)?.jp_nsuid; if(!now||now===id)continue;
@@ -250,7 +250,7 @@ const when=iso=>new Intl.DateTimeFormat("zh-TW",{timeZone:ZONES[data.set.home],m
 
 /* ---------- 共用元件 ---------- */
 const title=g=>g.info?.name_zh||g.name;
-const isNs2=g=>g.info?.ns2||g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||!!data.popular?.switch2?.some(x=>x.nsuid===g.jp_nsuid);
+const isNs2=g=>g.info?.ns2||g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||[...(data.popular?.switch2||[]),...(data.popular?.hk?.switch2||[])].some(x=>x.nsuid===g.jp_nsuid);
 const platform=g=>isNs2(g)?"Nintendo Switch 2":"Nintendo Switch";
 const img=(src,cls="art")=>src&&/^https:\/\//.test(src)?`<img class="${cls}" src="${esc(src)}" alt="" loading="lazy">`:`<div class="ph"></div>`;
 const badge=on=>on?`<img class="ns2" src="switch2.png" alt="Switch 2">`:"";
@@ -352,12 +352,16 @@ function spending(list){
 const hotTabs=()=>`<div class="tabs">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
-const hotSource=()=>data.popular?.source==="EU"?"歐洲 eShop 下載排名":"日本 eShop 下載排行";
+const jpName=()=>data.popular?.source==="EU"?"歐洲":"日本";
+const hotList=()=>(ui.from==="hk"?data.popular?.hk:data.popular)?.[ui.hot]||[];
+const regionTabs=()=>`<div class="tabs">${[["hk","香港熱門"],["jp",jpName()+"熱門"]].map(([k,l])=>`<button class="${ui.from===k?"on":""}" data-act="from" data-v="${k}">${l}</button>`).join("")}</div>`;
+const hotSource=()=>ui.from==="hk"?"香港任天堂網頁排行（只列遊戲本體）":`${jpName()} eShop 下載排行`;
+const HOT_EMPTY='<div class="card muted">還沒有資料，等下一次每日更新</div>';
 
 const REL={new:"新上架",upcoming:"即將發售"};
 const priceHtml=(regular,sale,cur)=>regular==null?"":sale!=null?`<span class="price sale">${shown(sale,cur)}</span><span class="old">${shown(regular,cur)}</span>`:`<span class="price">${shown(regular,cur)}</span>`;
 function hotRow(x,ns2=ui.hot==="switch2"){
-  const g=findGame(x.nsuid)||fallbackGame(x.nsuid,{JP:x.nsuid},hotName(x),{cover:x.image,ns2});
+  const g=findGame(x.nsuid)||fallbackGame(x.nsuid,ui.from==="hk"?{HK:x.nsuid,TW:x.nsuid}:{JP:x.nsuid},hotName(x),{cover:x.image,ns2});
   const p=hotPrice(x);
   return gameRow(g,{price:p?`<span class="price">${p}</span>`:"",sub:`熱門第 ${x.rank} 名`});
 }
@@ -441,13 +445,13 @@ const views={
   home(){
     const q=(ui.q.home||"").trim();
     if(q)return searchBox()+searchAll(q);
-    const hot=(data.popular?.[ui.hot]||[]).slice(0,3), favs=favSort(myGames(data.fav));
+    const hot=hotList().slice(0,3), favs=favSort(myGames(data.fav));
     return `${searchBox()}${targetBanner()}${saleBanner()}
     <div class="between"><h2>史低遊戲</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${list(lows().slice(0,3),"目前沒有史低遊戲（價格有變動過才會判斷）")}
     <div class="between"><h2>熱門遊戲</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
-    <div class="muted">${hotSource()}</div>${hotTabs()}
-    ${hot.map(x=>hotRow(x)).join("")}
+    ${regionTabs()}<div class="muted">${hotSource()}</div>${hotTabs()}
+    ${hot.map(x=>hotRow(x)).join("")||HOT_EMPTY}
     ${relBlock("new")}${relBlock("upcoming")}
     <h2>喜愛的遊戲</h2>${list(favs,"還沒有喜愛的遊戲，點愛心加入")}`;
   },
@@ -456,10 +460,10 @@ const views={
   lows(){const f=lows().filter(g=>passes("lows",g));
     return `<h1>史低遊戲</h1>${filterBar("lows")}${list(f,filtering("lows")?"沒有符合篩選的遊戲":"目前沒有史低遊戲")}`},
   popular(){
-    const l=data.popular?.[ui.hot]||[];
+    const l=hotList();
     need(l.map(x=>x.nsuid));
-    return `<h1>熱門遊戲</h1><div class="muted">${hotSource()} · 共 ${l.length} 筆</div>${hotTabs()}
-    ${l.map(x=>hotRow(x)).join("")}`;
+    return `<h1>熱門遊戲</h1>${regionTabs()}<div class="muted">${hotSource()} · 共 ${l.length} 筆</div>${hotTabs()}
+    ${l.map(x=>hotRow(x)).join("")||HOT_EMPTY}`;
   },
   favorites(){
     const all=favSort(myGames(data.fav)), f=found("favorites",all,gameMatch).filter(g=>passes("favorites",g));
@@ -690,7 +694,7 @@ document.addEventListener("click",async ev=>{
   const {act,v,id}=el.dataset;
   if(el.tagName==="A")ev.preventDefault();
   try{
-    if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
+    if(act==="from")ui.from=v; else if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
     else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
     else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();

@@ -96,9 +96,10 @@ function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";cl
 
 /* ---------- Supabase ---------- */
 async function auth(type,body){
-  const r=await fetch(`${BASE}/auth/v1/token?grant_type=${type}`,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const r=await fetch(`${BASE}/auth/v1/${type==="signup"?"signup":"token?grant_type="+type}`,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
   const j=await r.json().catch(()=>({}));
   if(!r.ok){const e=new Error(j.msg||j.error_description||j.message||`登入失敗（${r.status}）`);e.status=r.status;throw e}
+  if(!j.access_token)throw new Error("請到信箱點確認連結，再回來登入"); // 後台要求驗證 Email 時
   session={access:j.access_token,refresh:j.refresh_token,email:j.user?.email,expires:Date.now()+(j.expires_in-60)*1000};
   save("session",session);
 }
@@ -120,7 +121,7 @@ async function all(path){ // 分頁讀取，避免超過單次上限
 function logout(){session=null;data=null;save("session",null);save("cache",null);render();checkGoogle()}
 
 /* ---------- Google 登入 ---------- */
-let google=false, googleNote="", loginError="";
+let googleOn=false, googleNote="", loginError="";
 function fromRedirect(){ // Google 登入完回到本頁，登入資料放在網址 # 後面
   if(!/^#(access_token|error)=/.test(location.hash))return;
   const p=new URLSearchParams(location.hash.slice(1));
@@ -132,19 +133,40 @@ function fromRedirect(){ // Google 登入完回到本頁，登入資料放在網
   session={access:p.get("access_token"),refresh:p.get("refresh_token"),email,expires:Date.now()+(+p.get("expires_in")-60)*1000};
   save("session",session);save("cache",null);
 }
+const CLIENT_ID=(window.CONFIG?.GOOGLE_CLIENT_ID||"").trim();
 const googleUrl=()=>`${BASE}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(location.origin+location.pathname)}`;
 async function checkGoogle(){ // 後台開啟 Google 登入後，按鈕才會出現
   try{const r=await fetch(`${BASE}/auth/v1/settings`,{headers:{apikey:KEY}});
     if(!r.ok)throw new Error(r.status);
-    google=!!(await r.json()).external?.google;
-    googleNote=google?"":"Google 登入還沒在 Supabase 開啟";
+    googleOn=!!(await r.json()).external?.google;
+    googleNote=googleOn?"":"Google 登入還沒在 Supabase 開啟";
   }catch(e){googleNote="暫時無法確認 Google 登入狀態（"+e.message+"）"}
   if(!session)render();
 }
 function loginPage(){
-  const form=`<form class="col" id="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>密碼<input name="password" type="password" required autocomplete="current-password"></label><button class="primary">登入</button></form>`;
-  return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${google
-    ?`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a><details><summary class="muted">改用 Email 登入</summary>${form}</details>`:`${form}${googleNote?`<div class="muted">${esc(googleNote)}</div>`:""}`}`;
+  const up=ui.signup;
+  const form=`<form class="col" id="login"><label>Email<input name="email" type="email" required autocomplete="username"></label><label>${up?"設定密碼（至少 6 個字）":"密碼"}<input name="password" type="password" required ${up?'minlength="6" autocomplete="new-password"':'autocomplete="current-password"'}></label><button class="primary">${up?"註冊":"登入"}</button></form>
+    <button data-act="signup">${up?"已經有帳號？登入":"還沒有帳號？註冊"}</button>`;
+  const redirect=`<a class="card google" href="${esc(googleUrl())}"><b style="color:var(--blue);font-size:20px">G</b>使用 Google 帳號登入／註冊</a>`;
+  return `<h1>價格追蹤</h1>${loginError?`<div class="card">${esc(loginError)}</div>`:""}${googleOn
+    ?`${CLIENT_ID?`<div id="gbtn" style="display:flex;justify-content:center;min-height:44px">${window.gsiFailed?redirect:""}</div>`:redirect}
+      <details ${ui.signup!=null?"open":""}><summary class="muted">改用 Email</summary><div class="col">${form}</div></details>`
+    :`${form}${googleNote?`<div class="muted">${esc(googleNote)}</div>`:""}`}`;
+}
+/* 有設定 GOOGLE_CLIENT_ID 時用 Google 的按鈕：授權畫面顯示本站網址，而不是 supabase.co */
+function mountGoogle(){
+  const box=$("#gbtn"); if(!box||window.gsiFailed)return;
+  if(!window.google?.accounts){
+    if($("#gsi"))return;
+    const js=document.createElement("script");js.id="gsi";js.src="https://accounts.google.com/gsi/client";
+    js.onload=mountGoogle;js.onerror=()=>{window.gsiFailed=true;render()};
+    return document.head.append(js);
+  }
+  window.google.accounts.id.initialize({client_id:CLIENT_ID,callback:async({credential})=>{
+    try{await auth("id_token",{provider:"google",id_token:credential});loginError="";location.hash="#/home";await start()}
+    catch(e){loginError=e.message;render()}
+  }});
+  window.google.accounts.id.renderButton(box,{theme:"outline",size:"large",text:"continue_with",locale:"zh-TW",width:Math.min(box.clientWidth||320,400)});
 }
 
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
@@ -169,9 +191,11 @@ async function loadData(){
         extra:new Map(),asked:new Set(),priced:new Set(),dev:{}};
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
-  await ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
+  const pending=ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
     ...[data.popular?.hk?.switch2,data.popular?.hk?.switch,data.popular?.switch2,data.popular?.switch,data.releases?.new,data.releases?.upcoming]
       .flatMap(l=>(l||[]).slice(0,3)).map(x=>x.nsuid)]);
+  if(!old){data.loading=true;render()} // 第一次打開：先出現畫面，價格隨後補上
+  await pending;data.loading=false;
   for(const id of [...data.fav]){ // 配對後遊戲改用日版編號，舊的喜愛紀錄跟著換
     const now=findGame(id)?.jp_nsuid; if(!now||now===id)continue;
     try{
@@ -275,7 +299,7 @@ function gameRow(g,opt={}){
     ${o.p.sale!=null?`<span class="old">${shown(o.p.regular,o.p.currency)}</span><span class="tag">↓${o.p.off}%</span>`:""}</div>
     <div class="muted">${NAMES[o.c]}${Object.keys(g.nsuid).length>1?"最低":""} ${o.p.isLow?'<span class="tag low">史低</span>':""} ${targetHit(g)?'<span class="tag low">🎯 目標價</span>':""}${opt.sub?" · "+opt.sub:""}</div>`;
   }else{
-    body=`${opt.price?`<div class="row">${opt.price}</div>`:'<div class="muted">尚無價格</div>'}
+    body=`${opt.price?`<div class="row">${opt.price}</div>`:`<div class="muted">${data.loading?"價格載入中…":"尚無價格"}</div>`}
     <div class="muted">${opt.sub||esc([g.info?.release_date?.replace(/-/g,"/"),g.info?.publisher].filter(Boolean).join(" · "))}</div>`;
   }
   return `<div class="card row"><a class="row grow" href="#/game/${esc(g.jp_nsuid)}">${cover(art(g),isNs2(g))}
@@ -669,7 +693,7 @@ function render(){
   const app=$("#app"), nav=$("#nav");
   if(!BASE||/xxxx/.test(BASE+KEY)){app.innerHTML='<h1>還沒設定</h1><p>請在 config.js 填入 Project URL 和 Publishable key。</p>';return}
   if(!/^(sb_publishable_|eyJ)/.test(KEY)){app.innerHTML='<h1>金鑰種類不對</h1><p>config.js 只能放 <b>Publishable key</b>。如果放的是 secret key，請到 Supabase 刪除那把金鑰並換一把。</p>';return}
-  if(!session){nav.hidden=true;app.innerHTML=loginPage();return}
+  if(!session){nav.hidden=true;app.innerHTML=loginPage();mountGoogle();return}
   if(!data){app.textContent="載入中…";return}
   const [,page="home",arg="",sub=""]=location.hash.split("/");
   const route=page+"/"+arg+(page==="item"?"/"+sub:"");
@@ -700,7 +724,7 @@ document.addEventListener("click",async ev=>{
   try{
     if(act==="from")ui.from=v; else if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
-    else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
+    else if(act==="signup")ui.signup=!ui.signup; else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={};f[k]=f[k]===val?"":val}
     else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
     else if(act==="reload")return start(); else if(act==="logout")return logout();
@@ -719,7 +743,7 @@ document.addEventListener("submit",async ev=>{
   const f=ev.target, v=Object.fromEntries(new FormData(f)), btn=f.querySelector("button");
   btn.disabled=true;
   try{
-    if(f.id==="login"){await auth("password",v);location.hash="#/home";await start()}
+    if(f.id==="login"){await auth(ui.signup?"signup":"password",v);ui.signup=null;loginError="";location.hash="#/home";await start()}
     else if(f.id==="target"){
       const id=f.dataset.id, amount=v.amount===""?0:+v.amount, targets={...data.set.targets};
       if(amount>0)targets[id]={amount,currency:v.currency};else delete targets[id];

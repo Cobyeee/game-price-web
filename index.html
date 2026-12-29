@@ -771,6 +771,7 @@ async function start(){
   fromRedirect();
   if(session)data=readCache();
   if(data)applyTheme(data.set.theme);
+  if(data&&performance.now()<1500)await new Promise(t=>setTimeout(t,1500-performance.now())); // 開啟時讓載入動畫至少出現 1.5 秒
   render(); if(!session){checkGoogle();return}
   try{if(!session.guest)await moveGuestData();await loadData();saveCache();render()}
   catch(e){if(!session)return render();

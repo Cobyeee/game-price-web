@@ -490,13 +490,19 @@ function relRow(x){
   return gameRow(g,{price:priceHtml(x.price,x.sale,x.currency),sub:esc(x.date.replace(/-/g,"/"))});
 }
 const EMPTY={new:"最近一週沒有新上架的遊戲",upcoming:"還沒有資料，等下一次每日更新"};
-function relList(key,n){
-  const items=(data.releases?.[key]||[]).slice(0,n);
+const relItems=key=>{ // 依清單頁選的平台篩選
+  const all=data.releases?.[key]||[], ns=filterOf(key).ns||[];
+  return ns.length===1?all.filter(x=>!!x.ns2===(ns[0]==="2")):all;
+};
+const platformChips=key=>`<div class="chips">${[["2","Switch 2"],["1","Switch"]].map(([v,l])=>{const on=!!filterOf(key).ns?.includes(v);
+  return `<button class="${on?"on":""}" aria-pressed="${on}" data-act="filter" data-v="${key}|ns|${v}">${on?"✓ ":""}${l}</button>`}).join("")}</div>`;
+function relList(key,n,filtered){ // 首頁不套用篩選
+  const items=(filtered?relItems(key):data.releases?.[key]||[]).slice(0,n);
   need(items.map(x=>x.nsuid)); // 要在產生畫面之前呼叫
-  return items.map(relRow).join("")||`<div class="card muted">${EMPTY[key]}</div>`;
+  return items.map(relRow).join("")||`<div class="card muted">${data.releases?.[key]?.length?"沒有這個平台的遊戲":EMPTY[key]}</div>`;
 }
 const relBlock=key=>`<div class="between"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
-const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]}</h1><div class="muted">台灣任天堂發售時間表 · ${key==="new"?"最近 7 天 · ":""}共 ${(data.releases?.[key]||[]).length} 筆</div>${relList(key,ui.relN)}${(data.releases?.[key]||[]).length>ui.relN?'<button data-act="relmore">顯示更多</button>':""}`;
+const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]}</h1><div class="muted">台灣任天堂發售時間表 · ${key==="new"?"最近 7 天 · ":""}共 ${relItems(key).length} 筆</div>${platformChips(key)}${relList(key,ui.relN,true)}${relItems(key).length>ui.relN?'<button data-act="relmore">顯示更多</button>':""}`;
 
 /* ---------- 搜尋 ---------- */
 const norm=t=>String(t??"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");

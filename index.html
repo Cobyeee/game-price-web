@@ -32,7 +32,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute
 .grow{flex:1;min-width:0}
 .cover{position:relative;flex:none;width:112px;height:63px}
 .cover>img.art,.ph{width:100%;height:100%;object-fit:contain;border-radius:12px;background:var(--field);display:block}
-.ns2{position:absolute;top:3px;right:3px;width:26px;padding:3px;border-radius:7px;background:rgba(255,255,255,.88);box-shadow:0 1px 3px rgba(0,0,0,.45)}
+.ns2{position:absolute;top:3px;right:3px;width:26px;padding:3px;border-radius:7px;background:rgba(255,255,255,.38);box-shadow:0 1px 3px rgba(0,0,0,.25)}.ns2{filter:drop-shadow(0 0 1px #fff)}
 .grow .row{flex-wrap:wrap;gap:0 8px}.old{white-space:nowrap}
 .price{white-space:nowrap;font-size:19px;font-weight:700;color:var(--green)}.sale,.price.sale{color:var(--red)}
 .old{text-decoration:line-through;color:var(--muted);font-size:12px}
@@ -64,11 +64,12 @@ button.done{border-color:var(--blue);color:var(--blue);font-weight:700}
 .card{box-shadow:var(--shade)}
 .link{color:var(--blue)}
 .tabs.sub{gap:0;border-bottom:1px solid var(--line)}.tabs.sub button{border:0;border-radius:0;background:none;color:var(--muted);border-bottom:3px solid transparent}.tabs.sub button.on{background:none;color:var(--text);border-bottom:3px solid var(--red);font-weight:700}
-.loader{display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:28vh}
-.bob{animation:bob 1.6s ease-in-out infinite}.bob img{display:block;width:112px;height:112px;border-radius:26px}
-.shadow{width:78px;height:9px;border-radius:50%;background:rgba(0,0,0,.25);margin-top:-8px;animation:shadow 1.6s ease-in-out infinite}
-.dots{display:flex;gap:8px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--blue);animation:hop 1s ease-in-out infinite}
-.dots i:nth-child(2){animation-delay:.15s;background:var(--amber)}.dots i:nth-child(3){animation-delay:.3s;background:var(--green)}
+.loader{position:fixed;inset:0;z-index:20;background:#288cfc;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+.loader .muted{color:#fff;font-weight:700}
+.bob{animation:bob 1.6s ease-in-out infinite}.bob img{display:block;width:220px;height:220px}
+.shadow{width:120px;height:11px;border-radius:50%;background:rgba(0,30,110,.35);margin-top:-22px;animation:shadow 1.6s ease-in-out infinite}
+.dots{display:flex;gap:8px}.dots i{width:10px;height:10px;border-radius:50%;background:#fff;animation:hop 1s ease-in-out infinite}
+.dots i:nth-child(2){animation-delay:.15s;background:#ffd44a}.dots i:nth-child(3){animation-delay:.3s;background:#0c1a52}
 @keyframes bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-16px) rotate(4deg)}}
 @keyframes shadow{0%,100%{transform:scaleX(1);opacity:1}50%{transform:scaleX(.65);opacity:.5}}
 @keyframes hop{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-9px)}}
@@ -86,7 +87,7 @@ button.done{border-color:var(--blue);color:var(--blue);font-weight:700}
 </style>
 </head>
 <body>
-<div id="app"><div class="loader" role="status"><div class="bob"><img src="logo192.png" alt="" width="112" height="112"></div><div class="shadow"></div><div class="dots"><i></i><i></i><i></i></div><div class="muted">正在更新貨架資訊...</div></div></div>
+<div id="app"><div class="loader" role="status"><div class="bob"><img src="icon-splash.png" alt="" width="220" height="220"></div><div class="shadow"></div><div class="dots"><i></i><i></i><i></i></div><div class="muted">正在更新貨架資訊...</div></div></div>
 <div id="modal" hidden></div>
 <nav id="nav" hidden></nav>
 <div id="toast" role="status"></div>

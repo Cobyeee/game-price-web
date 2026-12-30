@@ -109,7 +109,7 @@ h1.brand{display:flex;align-items:center;gap:10px}h1.brand img{width:36px;height
 .swipe{overflow:hidden;overflow:clip}.pane{position:relative}.slide{display:flex;flex-direction:column;gap:12px}.slide.off{position:absolute;top:0;width:100%}.slide.next{left:calc(100% + 16px)}.slide.prev{right:calc(100% + 16px)}
 textarea{font:inherit;color:inherit;width:100%;border:0;border-radius:10px;background:var(--field);padding:10px 12px;resize:vertical}
 .tabs.six{display:grid;grid-template-columns:repeat(3,1fr)}
-button.rating{display:flex;align-items:center;gap:8px;margin-left:auto;padding:0;min-height:32px;border:0;background:none}
+button.rating{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:0;min-height:32px;border:0;background:none}
 .stars{font-size:18px;line-height:1;background:linear-gradient(90deg,var(--amber) var(--p),var(--line) var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
 .pick{display:flex;flex-direction:row-reverse;justify-content:flex-end}.pick input{position:absolute;opacity:0;width:1px;height:1px}
 .pick label{display:block;font-size:34px;line-height:1.2;padding:0 4px;color:var(--line);cursor:pointer}
@@ -728,7 +728,7 @@ const views={
     const hero=art(g);
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px;padding:6px;border-radius:12px">':""}</div>
-    <div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div>${ratingLine(g)}</div>
+    <div>${ratingLine(g)}<h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
     <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?`（${countBought(g)} 次）`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}</div>
     ${targetCard(g)}
     <h2>各國價格</h2>
@@ -794,26 +794,38 @@ function writeGate(what){
 }
 const socialWait=(g,sc)=>!socialIds(g).length?'<div class="card muted">這款遊戲還沒有商店編號，暫時不能評分或討論</div>'
   :!sc?'<div class="card muted">載入中…</div>':sc.failed?'<div class="card col"><span class="muted">讀取失敗</span><button data-act="retrysocial">重試</button></div>':"";
-function reviewTab(g){
-  const sc=social(g), wait=socialWait(g,sc); if(wait)return wait;
-  const mine=sc.reviews.find(r=>r.user_id===uid()), id=g.jp_nsuid, k=n=>`r:${id}:${n}`;
-  const picked=+draft(k("stars"),mine?.stars||0);
-  const form=writeGate("評分")||`<form class="card col" data-social="review" data-id="${esc(id)}">
-    <b>${mine?"我的評價":"寫評價"}</b>
+const myReview=g=>data.social?.get(g.jp_nsuid)?.reviews?.find(r=>r.user_id===uid());
+function reviewForm(g,mine,popup){
+  const id=g.jp_nsuid, k=n=>`r:${id}:${n}`, picked=+draft(k("stars"),mine?.stars||0);
+  return `<form class="${popup?"col":"card col"}" data-social="review" data-id="${esc(id)}">
+    ${popup?"":"<b>寫評價</b>"}
     <div class="pick" role="radiogroup" aria-label="評分">${[5,4,3,2,1].map(n=>`<input type="radio" name="stars" id="s${n}" value="${n}" data-draft="${k("stars")}" ${picked===n?"checked":""} required><label for="s${n}" aria-label="${n} 顆星">★</label>`).join("")}</div>
     ${nickField(k("nick"))}
-    <textarea name="body" data-draft="${k("body")}" maxlength="500" rows="3" placeholder="想說的話（可以不填）" aria-label="評價內容">${esc(draft(k("body"),mine?.body||""))}</textarea>
+    <textarea name="body" data-draft="${k("body")}" maxlength="500" rows="${popup?5:3}" placeholder="非必填，但如果填寫了對大家會很有幫助" aria-label="評價內容">${esc(draft(k("body"),mine?.body||""))}</textarea>
     <div class="between">${spoilBox(k("spoiler"),mine?.spoiler)}${countBought(g)?`<label class="check"><input type="checkbox" name="bought" data-draft="${k("bought")}" ${draft(k("bought"),mine?.bought)?"checked":""}>標示「已購買」</label>`:""}</div>
     <button class="primary">${mine?"更新評價":"送出評價"}</button>
   </form>`;
+}
+const clearDraft=prefix=>{for(const key of Object.keys(ui.draft))if(key.startsWith(prefix))delete ui.draft[key]};
+function editReview(id){
+  const g=findGame(id), mine=g&&myReview(g); if(!mine)return;
+  clearDraft(`r:${g.jp_nsuid}:`);ui.buyId=null;const m=$("#modal");
+  m.innerHTML=`<div class="sheet col" role="dialog" aria-modal="true" aria-label="編輯評價"><div class="between"><h2>編輯評價</h2><button class="x" data-act="closeinfo" aria-label="關閉">✕</button></div>${reviewForm(g,mine,true)}</div>`;
+  m.hidden=false;
+}
+function reviewTab(g){
+  const sc=social(g), wait=socialWait(g,sc); if(wait)return wait;
+  const gate=writeGate("評分"), mine=sc.reviews.find(r=>r.user_id===uid());
+  const form=gate||(mine?"":reviewForm(g));
+  const edit=r=>r.user_id===uid()&&!gate?`<button class="textbtn" data-act="editreview" data-id="${esc(g.jp_nsuid)}">編輯</button>`:"";
   return form+(sc.reviews.map(r=>`<div class="card col"><div class="between"><span class="grow"><b>${who(r)}</b> ${r.bought?'<span class="tag zh">已購買</span>':""}</span><span class="muted">${day(r.updated_at)}</span></div>
-    <div>${stars(r.stars)}</div>${bodyHtml("review",r)}${actions("review",r)}</div>`).join("")||'<div class="card muted">還沒有人評價</div>');
+    <div>${stars(r.stars)}</div>${bodyHtml("review",r)}${actions("review",r,edit(r))}</div>`).join("")||'<div class="card muted">還沒有人評價</div>');
 }
 function postForm(g,parent){
   const k=n=>`p:${g.jp_nsuid}:${parent||0}:${n}`;
   return `<form class="${parent?"col":"card col"}" data-social="post" data-id="${esc(g.jp_nsuid)}" data-parent="${parent||""}">
     ${nickField(k("nick"))}
-    <textarea name="body" data-draft="${k("body")}" maxlength="500" rows="${parent?2:3}" required placeholder="${parent?"回覆…":"這款好玩嗎？哪一關過不去？"}" aria-label="${parent?"回覆內容":"留言內容"}">${esc(draft(k("body")))}</textarea>
+    <textarea name="body" data-draft="${k("body")}" maxlength="500" rows="${parent?2:3}" required placeholder="${parent?"回覆…":"有什麼想討論或詢問的嗎？"}" aria-label="${parent?"回覆內容":"留言內容"}">${esc(draft(k("body")))}</textarea>
     <div class="between">${spoilBox(k("spoiler"))}<button class="primary">${parent?"送出回覆":"送出留言"}</button></div></form>`;
 }
 function talkTab(g){
@@ -840,7 +852,7 @@ async function sendSocial(f,v){
   if(v.nickname!=null)await saveNickname(v.nickname);
   const body=(v.body||"").trim(), spoiler=!!v.spoiler, prefix=kind==="review"?`r:${g.jp_nsuid}:`:`p:${g.jp_nsuid}:${f.dataset.parent||0}:`;
   if(kind==="review"){
-    const row={stars:+v.stars,body,spoiler,bought:!!v.bought}, mine=data.social.get(g.jp_nsuid)?.reviews?.find(r=>r.user_id===uid())
+    const row={stars:+v.stars,body,spoiler,bought:!!v.bought}, mine=myReview(g)
       ||(await loadSocial(g)).reviews.find(r=>r.user_id===uid());
     await api(mine?`review?id=eq.${mine.id}`:"review",mine?"PATCH":"POST",mine?row:{game:g.jp_nsuid,...row});
   }else{
@@ -848,8 +860,8 @@ async function sendSocial(f,v){
     await api("post","POST",{game:g.jp_nsuid,parent:+f.dataset.parent||null,body,spoiler});
     ui.reply=null;
   }
-  for(const key of Object.keys(ui.draft))if(key.startsWith(prefix))delete ui.draft[key];
-  await refreshSocial(g);render();toast(kind==="review"?"評價已送出":"已送出");
+  clearDraft(prefix);
+  await refreshSocial(g);if(kind==="review")closeModal();render();toast(kind==="review"?"評價已送出":"已送出");
 }
 const tabs={
   info(i,g){
@@ -1016,7 +1028,7 @@ document.addEventListener("click",async ev=>{
     else if(act==="deleteaccount")return deleteAccount(); else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
     else if(act==="panel")ui.panel=ui.panel===v?null:v; else if(act==="clearfilter")ui.filter[v]={};
     else if(act==="more")ui.more=!ui.more; else if(act==="gotoreview"){ui.tab="review";render();return $("#gametabs")?.scrollIntoView({behavior:"smooth"})}
-    else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
+    else if(act==="editreview")return editReview(id); else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
     else if(act==="report"){
       if(!confirm("要檢舉這則內容嗎？"))return;
       try{await api("report","POST",{kind:v,target:+id})}catch(e){if(!/23505/.test(e.message))throw e}

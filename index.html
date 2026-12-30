@@ -62,6 +62,8 @@ nav a{position:relative}.count{position:absolute;top:4px;left:calc(50% + 6px);mi
 nav a.on{color:var(--red);font-weight:700}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:flex-end;justify-content:center;z-index:5}
 #modal[hidden]{display:none}#modal form{width:100%;max-width:520px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 16px}
+.pricebox{display:flex;align-items:center;gap:10px}.caret{width:10px;height:6px;flex:none;color:var(--muted)}[aria-expanded="true"] .caret{transform:rotate(180deg)}
+.row.three{gap:8px}.row.three button{padding:0 4px;font-size:15px;white-space:nowrap}
 button.done{border-color:var(--blue);color:var(--blue);font-weight:700}
 .heart.cart{display:flex;align-items:center;justify-content:center}.heart.cart.on{color:var(--blue)}
 [hidden]{display:none!important}
@@ -138,7 +140,7 @@ const FLAGS={
   HK:`<rect width="30" height="20" fill="#de2910"/>${[0,72,144,216,288].map(a=>`<path transform="rotate(${a} 15 10)" d="M15 10C11 8 11.5 3.5 15.5 3C13.5 5 16.5 7 15 10Z" fill="#fff"/>`).join("")}`};
 const flag=c=>FLAGS[c]?`<svg class="flag" viewBox="0 0 30 20" role="img" aria-label="${NAMES[c]}">${FLAGS[c]}</svg>`:"";
 /* 新發售圖示：遊戲卡插進插槽一半 */
-const CARD_ICON=`<svg class="cardin" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 .5h5L11.500 2.500v9h-7z" fill="currentColor"/><rect x="6" y="3.500" width="4" height="3.500" rx=".6" fill="#FFC857"/><path d="M.500 8.500h2.500V13h10V8.500h2.500V14a1.500 1.500 0 0 1-1.500 1.500H2A1.500 1.500 0 0 1 .500 14z" fill="currentColor"/></svg>`;
+const CARD_ICON=`<svg class="cardin" viewBox="3.5 0 9 12" aria-hidden="true"><path d="M4.500 .5h5L11.500 2.500v9h-7z" fill="currentColor"/><rect x="6" y="3.500" width="4" height="3.500" rx=".6" fill="#FFC857"/></svg>`;
 const ZONES={TW:"Asia/Taipei",JP:"Asia/Tokyo",HK:"Asia/Hong_Kong"};
 const BASE=(window.CONFIG?.SUPABASE_URL||"").trim().replace(/\/+$/,"");
 const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
@@ -375,7 +377,7 @@ function current(g,c){
   const from=daysAgo(730), before=h.filter(p=>p.day<from).pop();
   const rows=h.filter(p=>p.day>=from).concat(before?[before]:[]), win=rows.map(eff);
   const low=Math.min(...win,eff(r)), high=Math.max(...rows.map(p=>Number(p.regular)),Number(r.regular));
-  return {...r,now:eff(r),low,isLow:eff(r)<=low&&low<high,off:r.sale==null?0:Math.round((1-r.sale/r.regular)*100)};
+  return {...r,now:eff(r),low,isLow:r.sale!=null&&eff(r)<=low&&low<high,off:r.sale==null?0:Math.round((1-r.sale/r.regular)*100)};
 }
 function convert(v,from){
   const to=data.set.currency;
@@ -494,11 +496,18 @@ function targetCard(g){
   const t=targetOf(g), cur=t?.currency||data.set.currency;
   const names={TWD:"TWD 台幣",JPY:"JPY 日圓",HKD:"HKD 港幣",USD:"USD 美元"};
   const value=t&&t.currency!==data.set.currency?convert(t.amount,t.currency):null;
-  return `<form id="target" data-id="${esc(g.jp_nsuid)}" class="card col"><b>🎯 目標價</b>
-    <div class="muted">${!t?"選幣別後輸入金額，低於這個價格時打開 App 會提醒你":targetHit(g)?"已到達目標價！":"目前還沒到目標價"}${value==null?"":`（目標 ${money(value,data.set.currency)}）`}</div>
+  return `<form id="target" data-id="${esc(g.jp_nsuid)}" class="col">
+    ${!t?"":`<div class="muted">${targetHit(g)?"已到達目標價！":"目前還沒到目標價"}${value==null?"":`（目標 ${money(value,data.set.currency)}）`}</div>`}
     <div class="row"><select name="currency" aria-label="目標價幣別" style="width:auto;flex:none">${CURRENCIES.map(c=>`<option value="${c}" ${c===cur?"selected":""}>${names[c]}</option>`).join("")}</select>
-    <input class="grow" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="目標價金額" placeholder="金額" style="min-width:0;width:100%" value="${t?t.amount:""}"><button class="primary" style="flex:none">儲存</button></div>
-    ${t?'<div class="muted">清空金額後按儲存即可取消</div>':""}</form>`;
+    <input class="grow" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="目標價金額" placeholder="金額" style="min-width:0;width:100%" value="${t?t.amount:""}"></div>
+    <div class="row"><button type="button" class="grow" data-act="resettarget" data-id="${esc(g.jp_nsuid)}">重設</button><button class="primary grow">儲存</button></div></form>`;
+}
+const targetButton=g=>`<button class="grow ${targetOf(g)?"done":""}" data-act="target" data-id="${esc(g.jp_nsuid)}">🎯 ${!targetOf(g)?"目標價":targetHit(g)?"已到達":"已設目標"}</button>`;
+function openTarget(id){
+  const g=findGame(id); if(!g)return;
+  ui.buyId=null;const m=$("#modal");
+  m.innerHTML=`<div class="sheet col" role="dialog" aria-modal="true" aria-label="目標價提醒"><div class="between"><h2>🎯 目標價提醒</h2><button class="x" data-act="closeinfo" aria-label="關閉">✕</button></div>${targetCard(g)}</div>`;
+  m.hidden=false;
 }
 function targetBanner(){
   const games=targetHits(); if(!games.length)return "";
@@ -534,8 +543,7 @@ function nsoBlock(){
       const x=convert(v,n.cur);
       return `<div>${flag(n.c)} <span class="price">${x==null?money(v,n.cur):money(x,data.set.currency)}</span>${n.cur!==data.set.currency&&x!=null?`<div class="muted">${money(v,n.cur)}</div>`:""}</div>`}).join("");
     return `<div class="card nso"><b>${label}</b><div class="nso3">${offers}</div></div>`}).join("");
-  return `<div class="sec"><h2>NSO 會員</h2></div>${rows}
-    <div class="muted">固定價格表（2026/12/30 查詢），訂閱前請以官網為準：<br>${NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]} ↗</a>`).join("、")}</div>`;
+  return `<div class="sec"><h2>NSO 會員 ${infoBtn("nso")}</h2></div>${rows}`;
 }
 const hotTabs=()=>`<div class="tabs sub">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
@@ -729,18 +737,17 @@ const views={
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px;padding:6px;border-radius:12px">':""}</div>
     <div>${ratingLine(g)}<h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
-    <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?`（${countBought(g)} 次）`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}</div>
-    ${targetCard(g)}
+    <div class="row three"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?` ×${countBought(g)}`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}${targetButton(g)}</div>
     <h2>各國價格</h2>
     ${visible.map(({c,p})=>`<div class="card col"><a href="#" data-act="open" data-v="${c}" class="between" aria-expanded="${ui.open===c}">
       <div><b>${flag(c)} ${NAMES[c]}</b> ${zh(c)?`<span class="tag zh">${zh(c)}</span>`:""} ${p.isLow?'<span class="tag low">史低</span>':""}
       <div class="muted">${p.sale!=null&&p.sale_end?"特價至 "+when(p.sale_end):"原價販售"}</div></div>
-      <div style="text-align:right"><div class="price ${p.sale!=null?"sale":""}">${shown(p.now,p.currency)}</div>
-      <div class="muted">${p.sale!=null?`${p.currency} ${num(p.now,p.currency)} · ↓${p.off}% <span class="old">${num(p.regular,p.currency)}</span>`:`${p.currency} ${num(p.now,p.currency)}`}</div></div></a>
+      <div class="pricebox"><div style="text-align:right"><div class="price ${p.sale!=null?"sale":""}">${shown(p.now,p.currency)}</div>
+      <div class="muted">${p.sale!=null?`${p.currency} ${num(p.now,p.currency)} · ↓${p.off}% <span class="old">${num(p.regular,p.currency)}</span>`:`${p.currency} ${num(p.now,p.currency)}`}</div></div><svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6z" fill="currentColor"/></svg></div></a>
       ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">目前沒有價格記錄（新遊戲要等下一次每日更新）</div>'}
     ${Object.keys(g.nsuid).length<3?'<div class="muted">這款目前只有部分地區的資料，跨國比價要等日版與港台版配對</div>':""}
     ${os.length>3?`<button data-act="all">${ui.allCountries?"收合":`查看所有國家（${os.length}）`}</button>`:""}
-    <div class="tabs six" id="gametabs">${[["info","資訊"],["dlc","相關內容"],["media","影音"],["buy","購買資訊"],["review","評價"],["talk","討論"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
+    <div class="tabs six" id="gametabs">${[["info","資訊"],["dlc","相關內容"],["media","影音"],["review","評價"],["talk","討論"],["buy","購買資訊"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
     ${ui.tab==="buy"?buyInfo(g):ui.tab==="dlc"?relatedTab(g):ui.tab==="review"?reviewTab(g):ui.tab==="talk"?talkTab(g):tabs[ui.tab](i,g)}`;
   }
 };
@@ -972,6 +979,7 @@ const NAV_ICONS={
 let lastRoute="";
 const INFO={
   low:["什麼是「史低」？",["本 App 開始記錄價格以來出現過的最低價，不代表遊戲上市以來的歷史最低價。","開始記錄時就已經在特價的遊戲，也會先標示史低；之後價格記錄越多，判斷越準。"]],
+  nso:["NSO 會員價格",["固定價格表（2026/12/30 查詢），訂閱前請以官網為準。",NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]}官網 ↗</a>`).join("、")]],
   new:["台灣新上架",["台灣 eShop 近一週新上架的軟體，每天更新一次。"]],
   hot:["熱門遊戲的資料來源",["香港熱門：香港任天堂網頁的下載排行（只列遊戲本體）。","日本熱門：日本 eShop 下載排行。","台灣熱門：因技術問題，目前尚無法抓取。"]]};
 const infoBtn=key=>`<button class="info" data-act="info" data-v="${key}" aria-label="${INFO[key][0]}">?</button>`;
@@ -1028,7 +1036,14 @@ document.addEventListener("click",async ev=>{
     else if(act==="deleteaccount")return deleteAccount(); else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
     else if(act==="panel")ui.panel=ui.panel===v?null:v; else if(act==="clearfilter")ui.filter[v]={};
     else if(act==="more")ui.more=!ui.more; else if(act==="gotoreview"){ui.tab="review";render();return $("#gametabs")?.scrollIntoView({behavior:"smooth"})}
-    else if(act==="editreview")return editReview(id); else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
+    else if(act==="editreview")return editReview(id); else if(act==="target")return openTarget(id);
+    else if(act==="resettarget"){
+      const form=el.form, targets={...data.set.targets};
+      if(!targets[id]){form.amount.value="";return}
+      const before=data.set.targets; delete targets[id]; data.set.targets=targets;
+      try{await saveSettings()}catch(e){data.set.targets=before;throw e}
+      closeModal();render();return toast("已取消目標價");
+    } else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
     else if(act==="report"){
       if(!confirm("要檢舉這則內容嗎？"))return;
       try{await api("report","POST",{kind:v,target:+id})}catch(e){if(!/23505/.test(e.message))throw e}
@@ -1062,7 +1077,7 @@ document.addEventListener("submit",async ev=>{
       const before=data.set.targets; data.set.targets=targets;
       try{await saveSettings()}catch(e){data.set.targets=before;throw e}
       if(amount>0&&!data.fav.has(id)){await api("favorite","POST",{jp_nsuid:id});data.fav.add(id)} // 設目標價就加入喜愛
-      render();toast(amount>0?"已設定目標價":"已取消目標價");
+      closeModal();render();toast(amount>0?"已設定目標價":"已取消目標價");
     }
     else{
       const record=+f.dataset.record, old=data.bought.find(b=>b.id===record), g=findGame(ui.buyId), card=v.method==="physical";

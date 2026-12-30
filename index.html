@@ -67,6 +67,9 @@ nav a.on{color:var(--red);font-weight:700}
 #modal[hidden]{display:none}#modal form{width:100%;max-width:520px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:20px 16px}
 .pricebox{display:flex;align-items:center;gap:10px}.caret{width:10px;height:6px;flex:none;color:var(--muted)}[aria-expanded="true"] .caret{transform:rotate(180deg)}
 .row.three{gap:8px}.row.three button{padding:0 4px;font-size:15px;white-space:nowrap}
+svg.chart{width:100%;display:block;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:crosshair}
+svg.chart text{font-size:11px;fill:var(--muted)}
+.readout{display:flex;justify-content:space-between;align-items:baseline}
 button.done{border-color:var(--blue);color:var(--blue);font-weight:700}
 .heart.cart{display:flex;align-items:center;justify-content:center}.heart.cart.on{color:var(--blue)}
 [hidden]{display:none!important}
@@ -998,21 +1001,46 @@ function buyInfo(g){
     :'<div class="card muted">還沒有購買記錄，按上面的「加入已購買」新增</div>');
 }
 function searchBox(){return `<h1 class="brand"><img src="logo192.png" alt="">遊戲貨架</h1>${searchInput("home","搜尋遊戲")}`}
+const CHART={left:66,right:312};
+const readout=(day,local,value,cur,localCur)=>`<span class="muted">${day.replace(/-/g,"/")}</span><span><b>${money(value,cur)}</b>${cur===localCur?"":` <span class="muted">${money(local,localCur)}</span>`}</span>`;
+function scrub(ev){
+  const svg=ev.target.closest?.("svg[data-chart]"); if(!svg)return;
+  const d=JSON.parse(svg.dataset.chart), box=svg.getBoundingClientRect();
+  const at=(ev.clientX-box.left)/box.width*320, part=Math.min(1,Math.max(0,(at-CHART.left)/(CHART.right-CHART.left)));
+  const day=Math.round((d.start+part*(d.to-d.start))/864e5)*864e5;
+  const [,local,value,y]=d.pts.filter(q=>q[0]<=day).pop()||d.pts[0];
+  const x=d.to===d.start?CHART.right:CHART.left+(day-d.start)/(d.to-d.start)*(CHART.right-CHART.left);
+  const line=svg.querySelector(".cursor"), dot=svg.querySelector("circle");
+  line.setAttribute("x1",x);line.setAttribute("x2",x);line.setAttribute("visibility","visible");
+  dot.setAttribute("cx",x);dot.setAttribute("cy",y);
+  svg.previousElementSibling.innerHTML=readout(new Date(day).toISOString().slice(0,10),local,value,d.cur,d.local);
+}
+document.addEventListener("pointerdown",scrub);
+document.addEventListener("pointermove",scrub);
 function chart(g,c,p){
   const h=priceHistory(g,c), from=Date.parse(daysAgo(ui.range)), to=Date.parse(today());
   const before=h.filter(r=>Date.parse(r.day)<=from).pop();
+  // 曲線一律換算成顯示幣別（目前匯率）；沒有匯率時用當地幣別
+  const cur=convert(1,p.currency)==null?p.currency:data.set.currency, val=v=>cur===p.currency?v:convert(v,p.currency);
   const pts=(before?[{t:from,v:eff(before)}]:[]).concat(h.filter(r=>Date.parse(r.day)>from).map(r=>({t:Date.parse(r.day),v:eff(r)})));
   pts.push({t:to,v:p.now});
-  const start=pts[0].t, max=Math.max(...pts.map(q=>q.v)), min=Math.min(...pts.map(q=>q.v));
-  const x=t=>to===start?300:8+(t-start)/(to-start)*304, y=v=>max===min?55:16+(max-v)/(max-min)*78;
-  let d=`M${to===start?8:x(start)} ${y(pts[0].v)}`;
-  pts.slice(1).forEach(q=>d+=` H${x(q.t)} V${y(q.v)}`);
+  const start=pts[0].t, values=pts.map(q=>val(q.v)), max=Math.max(...values), min=Math.min(...values);
+  const x=t=>to===start?CHART.right:CHART.left+(t-start)/(to-start)*(CHART.right-CHART.left);
+  const y=v=>max===min?64:14+(max-v)/(max-min)*100;
+  let d=`M${to===start?CHART.left:x(start)} ${y(values[0])}`;
+  pts.slice(1).forEach((q,i)=>d+=` H${x(q.t)} V${y(values[i+1])}`);
+  const mid=(max+min)/2, ticks=max===min?[max]:[max,mid,min];
+  const info=esc(JSON.stringify({start,to,cur,local:p.currency,pts:pts.map((q,i)=>[q.t,q.v,values[i],y(values[i])])}));
   return `<div class="tabs">${[[30,"30 天"],[183,"6 個月"],[365,"1 年"],[730,"2 年"]].map(([v,l])=>`<button class="${ui.range===v?"on":""}" data-act="range" data-v="${v}">${l}</button>`).join("")}</div>
-  <svg viewBox="0 0 320 110" style="width:100%" role="img" aria-label="價格曲線，最低 ${num(min,p.currency)}，最高 ${num(max,p.currency)} ${p.currency}">
-  <path d="${d}" fill="none" style="stroke:var(--blue)" stroke-width="3"/><circle cx="${x(to)}" cy="${y(p.now)}" r="5" style="fill:var(--amber)"/></svg>
-  <div class="between muted"><span>${new Date(start).toISOString().slice(0,10)}</span><span>${today()}</span></div>
+  <div class="readout" aria-live="polite">${readout(today(),p.now,val(p.now),cur,p.currency)}</div>
+  <svg class="chart" data-chart="${info}" viewBox="0 0 320 128" role="img" aria-label="價格曲線，最低 ${money(min,cur)}，最高 ${money(max,cur)}">
+  ${ticks.map(v=>`<line x1="${CHART.left}" x2="${CHART.right}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)" stroke-dasharray="3 4"/><text x="${CHART.left-8}" y="${y(v)+4}" text-anchor="end">${money(v,cur)}</text>`).join("")}
+  <path d="${d}" fill="none" style="stroke:var(--blue)" stroke-width="3"/>
+  <line class="cursor" x1="${CHART.right}" x2="${CHART.right}" y1="4" y2="124" style="stroke:var(--muted)" visibility="hidden"/>
+  <circle cx="${x(to)}" cy="${y(val(p.now))}" r="5" style="fill:var(--amber)"/></svg>
+  <div class="between muted" style="padding-left:${CHART.left/3.2}%"><span>${new Date(start).toISOString().slice(0,10)}</span><span>${today()}</span></div>
   <div class="between"><span class="muted">近兩年收錄最低</span><b style="text-align:right">${money(p.low,p.currency)}${p.currency!==data.set.currency&&convert(p.low,p.currency)!=null?`（${shown(p.low,p.currency)}）`:""}</b></div>
-  <div class="muted">曲線與最低價以當地幣別計算；記錄從 ${h[0].day} 開始</div>`;
+  <div class="muted">手指在曲線上左右滑，可以看每一天的價格。${cur===p.currency?"":"金額用目前匯率換算；"}記錄從 ${h[0].day} 開始</div>`;
 }
 const CURRENCIES=["TWD","JPY","HKD","USD"];
 function buyForm(g,os,b){

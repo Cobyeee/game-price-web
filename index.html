@@ -111,7 +111,8 @@ h1.brand{display:flex;align-items:center;gap:10px}h1.brand img{width:36px;height
 .swipe{overflow:hidden;overflow:clip}.pane{position:relative}.slide{display:flex;flex-direction:column;gap:12px}.slide.off{position:absolute;top:0;width:100%}.slide.next{left:calc(100% + 16px)}.slide.prev{right:calc(100% + 16px)}
 textarea{font:inherit;color:inherit;width:100%;border:0;border-radius:10px;background:var(--field);padding:10px 12px;resize:vertical}
 .tabs.six{display:grid;grid-template-columns:repeat(3,1fr)}
-button.rating{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:0;min-height:32px;border:0;background:none}
+.headline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}.headline:empty{display:none}
+button.rating{display:flex;align-items:center;gap:8px;margin:0;padding:0;min-height:32px;border:0;background:none}
 .stars{font-size:18px;line-height:1;background:linear-gradient(90deg,var(--amber) var(--p),var(--line) var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
 .pick{display:flex;flex-direction:row-reverse;justify-content:flex-end}.pick input{position:absolute;opacity:0;width:1px;height:1px}
 .pick label{display:block;font-size:34px;line-height:1.2;padding:0 4px;color:var(--line);cursor:pointer}
@@ -390,8 +391,13 @@ const PRE={TWD:"NT$",JPY:"JPY ",HKD:"HK$",USD:"US$"};
 const money=(v,cur)=>(PRE[cur]||cur+" ")+num(v,cur);
 function shown(v,cur){const x=convert(v,cur),to=data.set.currency;return x==null?money(v,cur):money(x,to)}
 function offers(g){ // 使用者選的國家，便宜到貴
-  return data.set.countries.map(c=>({c,p:current(g,c)})).filter(o=>o.p)
+  const list=data.set.countries.map(c=>({c,p:current(g,c)})).filter(o=>o.p)
     .sort((a,b)=>(convert(a.p.now,a.p.currency)??1e12)-(convert(b.p.now,b.p.currency)??1e12));
+  // 史低：各國現價和歷史最低都換算成顯示幣別（用目前匯率）一起比
+  const lows=list.map(o=>convert(o.p.low,o.p.currency));
+  if(lows.every(x=>x!=null)){const min=Math.min(...lows);
+    for(const o of list)o.p.isLow=o.p.sale!=null&&convert(o.p.now,o.p.currency)<=min+1e-6}
+  return list;
 }
 const when=iso=>new Intl.DateTimeFormat("zh-TW",{timeZone:ZONES[data.set.home],month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(iso));
 
@@ -478,9 +484,9 @@ function releaseBanner(){
   return `<a class="card between alert" href="#/favorites" data-act="gofav" data-v="new"><span class="grow"><b>${CARD_ICON}你喜愛的 ${games.length} 款遊戲發售了</b>
     <span class="muted clamp" style="display:block">${games.map(g=>esc(title(g))).join("、")}</span></span><span class="muted">›</span></a>`;
 }
+const isNew=g=>justReleased(g)||!!data.releases?.new?.some(x=>x.nsuid&&Object.values(g.nsuid).includes(x.nsuid));
 function releaseTag(g){
   if(!data.fav.has(g.jp_nsuid))return "";
-  if(justReleased(g))return ` <span class="tag low">${CARD_ICON}新發售</span>`;
   if(isUpcoming(g)){const [,m,d]=releaseDay(g).split("-");return ` <span class="tag">📅 ${+m}/${+d} 發售</span>`}
   return "";
 }
@@ -497,21 +503,21 @@ function targetCard(g){
   const names={TWD:"TWD 台幣",JPY:"JPY 日圓",HKD:"HKD 港幣",USD:"USD 美元"};
   const value=t&&t.currency!==data.set.currency?convert(t.amount,t.currency):null;
   return `<form id="target" data-id="${esc(g.jp_nsuid)}" class="col">
-    ${!t?"":`<div class="muted">${targetHit(g)?"已到達目標價！":"目前還沒到目標價"}${value==null?"":`（目標 ${money(value,data.set.currency)}）`}</div>`}
+    ${!t?"":`<div class="muted">${targetHit(g)?"已到目標價！":"目前還沒到目標價"}${value==null?"":`（目標 ${money(value,data.set.currency)}）`}</div>`}
     <div class="row"><select name="currency" aria-label="目標價幣別" style="width:auto;flex:none">${CURRENCIES.map(c=>`<option value="${c}" ${c===cur?"selected":""}>${names[c]}</option>`).join("")}</select>
     <input class="grow" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="目標價金額" placeholder="金額" style="min-width:0;width:100%" value="${t?t.amount:""}"></div>
     <div class="row"><button type="button" class="grow" data-act="resettarget" data-id="${esc(g.jp_nsuid)}">重設</button><button class="primary grow">儲存</button></div></form>`;
 }
-const targetButton=g=>`<button class="grow ${targetOf(g)?"done":""}" data-act="target" data-id="${esc(g.jp_nsuid)}">🎯 ${!targetOf(g)?"目標價":targetHit(g)?"已到達":"已設目標"}</button>`;
+const targetButton=g=>`<button class="grow ${targetOf(g)?"done":""}" data-act="target" data-id="${esc(g.jp_nsuid)}">🎯 ${!targetOf(g)?"到價通知":targetHit(g)?"已到目標":"已設目標"}</button>`;
 function openTarget(id){
   const g=findGame(id); if(!g)return;
   ui.buyId=null;const m=$("#modal");
-  m.innerHTML=`<div class="sheet col" role="dialog" aria-modal="true" aria-label="目標價提醒"><div class="between"><h2>🎯 目標價提醒</h2><button class="x" data-act="closeinfo" aria-label="關閉">✕</button></div>${targetCard(g)}</div>`;
+  m.innerHTML=`<div class="sheet col" role="dialog" aria-modal="true" aria-label="到價通知"><div class="between"><h2>🎯 到價通知</h2><button class="x" data-act="closeinfo" aria-label="關閉">✕</button></div>${targetCard(g)}</div>`;
   m.hidden=false;
 }
 function targetBanner(){
   const games=targetHits(); if(!games.length)return "";
-  return `<a class="card between alert" href="#/favorites"><span class="grow"><b>🎯 ${games.length} 款遊戲到達目標價</b>
+  return `<a class="card between alert" href="#/favorites"><span class="grow"><b>🎯 ${games.length} 款遊戲已到目標價</b>
     <span class="muted clamp" style="display:block">${games.map(g=>esc(title(g))).join("、")}</span></span><span class="muted">›</span></a>`;
 }
 /* 花費統計 */
@@ -736,9 +742,9 @@ const views={
     const hero=art(g);
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px;padding:6px;border-radius:12px">':""}</div>
-    <div>${ratingLine(g)}<h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
+    <div><div class="headline">${ratingLine(g)}${isNew(g)?`<span class="tag low">${CARD_ICON}新發售</span>`:""}</div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
     <div class="row three"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?` ×${countBought(g)}`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}${targetButton(g)}</div>
-    <h2>各國價格</h2>
+    <h2>各國價格 <small class="muted">購買前請務必再次確認金額</small></h2>
     ${visible.map(({c,p})=>`<div class="card col"><a href="#" data-act="open" data-v="${c}" class="between" aria-expanded="${ui.open===c}">
       <div><b>${flag(c)} ${NAMES[c]}</b> ${zh(c)?`<span class="tag zh">${zh(c)}</span>`:""} ${p.isLow?'<span class="tag low">史低</span>':""}
       <div class="muted">${p.sale!=null&&p.sale_end?"特價至 "+when(p.sale_end):"原價販售"}</div></div>
@@ -978,7 +984,7 @@ const NAV_ICONS={
   settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'};
 let lastRoute="";
 const INFO={
-  low:["什麼是「史低」？",["本 App 開始記錄價格以來出現過的最低價，不代表遊戲上市以來的歷史最低價。","開始記錄時就已經在特價的遊戲，也會先標示史低；之後價格記錄越多，判斷越準。"]],
+  low:["什麼是「史低」？",["把你勾選的國家價格都換算成顯示幣別（用目前匯率）一起比較，現在的特價是本 App 記錄裡最低的，才標示「史低」。","記錄從本 App 開始收集價格算起，不代表遊戲上市以來的歷史最低價。","開始記錄時就已經在特價的遊戲，也會先標示史低；之後價格記錄越多，判斷越準。"]],
   nso:["NSO 會員價格",["固定價格表（2026/12/30 查詢），訂閱前請以官網為準。",NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]}官網 ↗</a>`).join("、")]],
   new:["台灣新上架",["台灣 eShop 近一週新上架的軟體，每天更新一次。"]],
   hot:["熱門遊戲的資料來源",["香港熱門：香港任天堂網頁的下載排行（只列遊戲本體）。","日本熱門：日本 eShop 下載排行。","台灣熱門：因技術問題，目前尚無法抓取。"]]};

@@ -151,7 +151,7 @@ const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
 const DEFAULTS={theme:"dark",currency:"TWD",home:"TW",countries:["TW","JP","HK"]};
 let session=load("session"), data=null;
 const LOADER=document.getElementById("app").innerHTML; // 開啟畫面的載入動畫
-const ui={q:{},psort:"date_desc",hot:"switch2",from:"hk",tab:"info",open:"",range:30,allCountries:false,more:false,filter:{},relN:30,draft:{},spoil:new Set(),reply:null};
+const ui={q:{},psort:"date_desc",hot:"switch2",from:"hk",tab:"info",open:"",range:30,allCountries:false,more:false,filter:{},relN:30,lsort:"rec",lowN:30,draft:{},spoil:new Set(),reply:null};
 function applyTheme(t){
   const light=t==="light";
   if(light)document.documentElement.dataset.theme="light";else delete document.documentElement.dataset.theme;
@@ -293,7 +293,7 @@ function mountGoogle(){
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
 function saveCache(){
   save("cache",{email:session.email,games:data.games,prices:data.prices,popular:data.popular,releases:data.releases,
-    fav:[...data.fav],bought:data.bought,profile:data.profile,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
+    fav:[...data.fav],bought:data.bought,profile:data.profile,lowTop:data.lowTop,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
 }
 function readCache(){
   const c=load("cache"); if(!c||c.email!==session.email)return null;
@@ -310,7 +310,7 @@ async function loadData(){
   const profile=await loadProfile();
   data={games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
-        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,social:new Map()};
+        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
   const pending=ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
@@ -433,8 +433,56 @@ function gameRow(g,opt={}){
     <div class="grow"><b class="clamp">${esc(title(g))}</b>${body}</div></a><div class="col" style="gap:0">${heart(g)}${cartBtn(g)}</div></div>`;
 }
 const list=(games,empty)=>games.length?games.map(g=>gameRow(g)).join(""):`<div class="card muted">${empty}</div>`;
-const lows=()=>[...data.games.filter(g=>offers(g).some(o=>o.p.isLow)),
-  ...data.lowIds.filter(id=>!tracked(id)).map(id=>data.extra.get(id)).filter(g=>g&&offers(g).some(o=>o.p.isLow))];
+/* ---------- 史低清單 ---------- */
+const LOW_SORTS=[["rec","推薦（熱門優先）"],["new","最新上市"],["off","折扣最大"],["cheap","價格最低"]];
+function loadDeals(){ // 全部史低遊戲的精簡資料，畫面先出來再補
+  if(data.dealsAsked)return; data.dealsAsked=true; const store=data;
+  all("catalog?select=nsuid,pair,region,ns2,release,deal,l:info->languages,lh:info->languages_hk&low=is.true&hidden=is.false&deal=not.is.null&order=release.desc.nullslast,nsuid")
+    .then(rows=>{if(store!==data)return;data.deals=rows;data.lowTop=lowEntries("rec").slice(0,3).map(e=>e.id);saveCache();render()})
+    .catch(e=>console.warn(e));
+}
+function dealOf(deal){ // 和 offers() 同一套史低定義
+  const list=data.set.countries.filter(c=>deal[c]).map(c=>{let [now,low,regular,end,on]=deal[c];
+    if(on&&end&&Date.parse(end)<Date.now()){on=0;now=regular}
+    return {now,low,regular,on,price:convert(now,CUR[c]),min:convert(low,CUR[c])}}).sort((a,b)=>(a.price??1e12)-(b.price??1e12));
+  const o=list[0]; if(!o||!o.on)return null;
+  const ok=list.every(x=>x.min!=null)?o.price<=Math.min(...list.map(x=>x.min))+1e-6:o.now<=o.low;
+  return ok?{price:o.price??o.now,off:Math.round((1-o.now/o.regular)*100)}:null;
+}
+function lowEntries(sort){
+  const rank={};
+  for(const l of [data.popular?.hk?.switch2,data.popular?.hk?.switch,data.popular?.switch2,data.popular?.switch])
+    for(const x of l||[])if(x.nsuid)rank[x.nsuid]=Math.min(rank[x.nsuid]??999,x.rank);
+  const out=[], done=new Set();
+  const add=(id,ids,best,release,g)=>{if(best)out.push({id,g,release:release||"",...best,rank:Math.min(999,...ids.map(n=>rank[n]??999))})};
+  const fromGame=g=>{if(done.has(g.jp_nsuid))return;done.add(g.jp_nsuid);const o=offers(g)[0];
+    add(g.jp_nsuid,Object.values(g.nsuid),o?.p.isLow&&{price:convert(o.p.now,o.p.currency)??o.p.now,off:o.p.off},releaseDay(g),g)};
+  if(data.deals?.length){
+    for(const x of data.deals){
+      const own=tracked(x.nsuid)||(x.pair&&tracked(x.pair));
+      if(own){fromGame(own);continue}
+      const nsuid=x.region==="JP"?{JP:x.nsuid,...(x.pair?{TW:x.pair,HK:x.pair}:{})}:{TW:x.nsuid,HK:x.nsuid};
+      add(x.nsuid,Object.values(nsuid),dealOf(x.deal),x.release,{jp_nsuid:x.nsuid,nsuid,info:{ns2:x.ns2,languages:x.l||[],languages_hk:x.lh||[]},slim:true});
+    }
+    data.games.forEach(fromGame);
+  }else{ // 還沒有排序資料：先用已經抓到的遊戲
+    data.games.forEach(fromGame);
+    data.lowIds.filter(id=>!tracked(id)).map(id=>data.extra.get(id)).filter(Boolean).forEach(fromGame);
+  }
+  const newest=(a,b)=>b.release.localeCompare(a.release);
+  const by={rec:(a,b)=>a.rank-b.rank||newest(a,b),new:newest,off:(a,b)=>b.off-a.off||newest(a,b),cheap:(a,b)=>a.price-b.price||newest(a,b)};
+  return out.sort(by[sort]);
+}
+function lowCards(entries){
+  need(entries.map(e=>e.id));
+  return entries.map(e=>{const g=findGame(e.id);return g?gameRow(g):'<div class="card muted">載入中…</div>'}).join("");
+}
+function lowHome(){ // 首頁前三款；清單還在讀取時先用上次的結果
+  loadDeals();
+  const cached=!data.deals&&data.lowTop?.length;
+  const top=cached?data.lowTop.map(id=>({id})):lowEntries("rec").slice(0,3);
+  return lowCards(top)||'<div class="card muted">目前沒有史低遊戲</div>';
+}
 const myGames=ids=>[...new Set([...ids].map(findGame).filter(Boolean))];
 function favSort(games){ // 特價的在前（折扣大→小，同折扣價格低→高），其餘價格低→高，沒價格的最後
   const key=g=>{const o=offers(g)[0]; if(!o)return [2,0,0]; const price=convert(o.p.now,o.p.currency)??1e12;
@@ -674,7 +722,7 @@ const views={
     if(q)return searchBox()+searchAll(q);
     return `${searchBox()}${releaseBanner()}${targetBanner()}${saleBanner()}
     <div class="between sec"><h2>史低遊戲 ${infoBtn("low")}</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
-    ${list(lows().slice(0,3),"目前沒有史低遊戲")}
+    ${lowHome()}
     <div class="between sec"><h2>熱門遊戲 ${infoBtn("hot")}</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
     ${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}${hotPane(3)}</div>
     ${relBlock("new")}${relBlock("upcoming")}
@@ -682,8 +730,14 @@ const views={
   },
   new(){return relPage("new")},
   upcoming(){return relPage("upcoming")},
-  lows(){const f=lows().filter(g=>passes("lows",g));
-    return `<h1>史低遊戲 ${infoBtn("low")}</h1>${filterBar("lows")}${list(f,filtering("lows")?"沒有符合篩選的遊戲":"目前沒有史低遊戲")}`},
+  lows(){
+    loadDeals();
+    const f=lowEntries(ui.lsort).filter(e=>passes("lows",e.g));
+    return `<h1>史低遊戲 ${infoBtn("low")}</h1>${filterBar("lows")}
+    <label>排序<select data-ui="lsort">${LOW_SORTS.map(([v,l])=>`<option value="${v}" ${v===ui.lsort?"selected":""}>${l}</option>`).join("")}</select></label>
+    <div class="muted">共 ${f.length} 款</div>
+    ${lowCards(f.slice(0,ui.lowN))||`<div class="card muted">${filtering("lows")?"沒有符合篩選的遊戲":"目前沒有史低遊戲"}</div>`}
+    ${f.length>ui.lowN?'<button data-act="lowmore">載入更多</button>':""}`},
   popular(){
     return `<h1>熱門遊戲 ${infoBtn("hot")}</h1>${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}${hotPane()}</div>`;
   },
@@ -1052,7 +1106,7 @@ document.addEventListener("click",async ev=>{
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
     else if(act==="guest"){session={guest:true,email:"guest"};save("session",session);location.hash="#/home";return start()}
     else if(act==="info")return openInfo(v); else if(act==="closeinfo")return closeModal(); else if(act==="gofav"){ui.filter.favorites={st:[v]};ui.panel=null;return location.hash="#/favorites"}
-    else if(act==="deleteaccount")return deleteAccount(); else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
+    else if(act==="deleteaccount")return deleteAccount(); else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="lowmore")ui.lowN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
     else if(act==="panel")ui.panel=ui.panel===v?null:v; else if(act==="clearfilter")ui.filter[v]={};
     else if(act==="more")ui.more=!ui.more; else if(act==="gotoreview"){ui.tab="review";render();return $("#gametabs")?.scrollIntoView({behavior:"smooth"})}
     else if(act==="editreview")return editReview(id); else if(act==="target")return openTarget(id);
@@ -1132,7 +1186,7 @@ document.addEventListener("input",ev=>{
 document.addEventListener("compositionend",ev=>{if(ev.target.id==="search")ev.target.dispatchEvent(new Event("input",{bubbles:true}))});
 addEventListener("hashchange",render);
 document.querySelector("nav").addEventListener("click",ev=>{const a=ev.target.closest("a");if(!a)return;
-  ui.filter={};ui.panel=null;ui.relN=30;if(a.getAttribute("href")===location.hash)render()});
+  ui.filter={};ui.panel=null;ui.relN=30;ui.lowN=30;if(a.getAttribute("href")===location.hash)render()});
 /* 熱門遊戲：清單跟著手指移動，放開後滑出、換另一個平台滑入 */
 const still=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
 let sliding=false;
@@ -1175,14 +1229,17 @@ document.addEventListener("touchmove",ev=>{
   if(!n.dx&&(Math.abs(dx)<10||Math.abs(dx)<Math.abs(dy)*1.5))return;
   n.dx=dx; n.el.classList.add("swiping"); n.el.classList.toggle("fromright",dx<0);
   n.el.lastElementChild.style.transform=`translateX(${dx}px)`;
+  n.el.lastElementChild.style.opacity=fade(n.el,dx);
 },{passive:true});
+const limit=el=>Math.min(110,el.offsetWidth*.35); // 滑超過這個距離就移除
+const fade=(el,dx)=>1-Math.min(1,Math.abs(dx)/limit(el))*.65;
 async function endNote(ev){
   const n=swipeNote; swipeNote=null; if(!n||!n.dx)return;
-  const card=n.el.lastElementChild, away=ev.type==="touchend"&&Math.abs(n.dx)>=Math.min(110,n.el.offsetWidth*.35);
+  const card=n.el.lastElementChild, away=ev.type==="touchend"&&Math.abs(n.dx)>=limit(n.el);
   const to=away?Math.sign(n.dx)*(n.el.offsetWidth+24):0;
-  if(!still())await card.animate([{transform:`translateX(${n.dx}px)`},{transform:`translateX(${to}px)`}],{duration:180,easing:"ease-out",fill:"forwards"}).finished;
+  if(!still())await card.animate([{transform:`translateX(${n.dx}px)`,opacity:fade(n.el,n.dx)},{transform:`translateX(${to}px)`,opacity:away?0:1}],{duration:180,easing:"ease-out",fill:"forwards"}).finished;
   if(away){dismiss(n.el.dataset.dismiss);render();toast("已移除此通知")}
-  else{card.getAnimations().forEach(a=>a.cancel());card.style.transform="";n.el.classList.remove("swiping")}
+  else{card.getAnimations().forEach(a=>a.cancel());card.style.transform=card.style.opacity="";n.el.classList.remove("swiping")}
 }
 document.addEventListener("touchend",endNote,{passive:true});
 document.addEventListener("touchcancel",endNote,{passive:true});

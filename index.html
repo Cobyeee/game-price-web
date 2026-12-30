@@ -814,7 +814,7 @@ const views={
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px;padding:6px;border-radius:12px">':""}</div>
     <div><div class="headline">${ratingLine(g)}${isNew(g)?`<span class="tag low">${CARD_ICON}新發售</span>`:""}</div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
     <div class="row three"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?` ×${countBought(g)}`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}${targetButton(g)}</div>
-    <h2>各國價格 <small class="muted" style="font-weight:400">購買前請務必再次確認金額</small></h2>
+    <h2>各國價格 <small class="muted" style="font-weight:400;margin-left:10px">購買前請務必再次確認金額</small></h2>
     ${visible.map(({c,p})=>`<div class="card col"><a href="#" data-act="open" data-v="${c}" class="between" aria-expanded="${ui.open===c}">
       <div><b>${flag(c)} ${NAMES[c]}</b> ${zh(c)?`<span class="tag zh">${zh(c)}</span>`:""} ${p.isLow?'<span class="tag low">史低</span>':""}
       <div class="muted">${p.sale!=null&&p.sale_end?"特價至 "+when(p.sale_end):"原價販售"}</div></div>
@@ -1001,7 +1001,7 @@ function buyInfo(g){
     :'<div class="card muted">還沒有購買記錄，按上面的「加入已購買」新增</div>');
 }
 function searchBox(){return `<h1 class="brand"><img src="logo192.png" alt="">遊戲貨架</h1>${searchInput("home","搜尋遊戲")}`}
-const CHART={left:66,right:312};
+const CHART={left:44,right:314};
 const readout=(day,local,value,cur,localCur)=>`<span class="muted">${day.replace(/-/g,"/")}</span><span><b>${money(value,cur)}</b>${cur===localCur?"":` <span class="muted">${money(local,localCur)}</span>`}</span>`;
 function scrub(ev){
   const svg=ev.target.closest?.("svg[data-chart]"); if(!svg)return;
@@ -1034,7 +1034,7 @@ function chart(g,c,p){
   return `<div class="tabs">${[[30,"30 天"],[183,"6 個月"],[365,"1 年"],[730,"2 年"]].map(([v,l])=>`<button class="${ui.range===v?"on":""}" data-act="range" data-v="${v}">${l}</button>`).join("")}</div>
   <div class="readout" aria-live="polite">${readout(today(),p.now,val(p.now),cur,p.currency)}</div>
   <svg class="chart" data-chart="${info}" viewBox="0 0 320 128" role="img" aria-label="價格曲線，最低 ${money(min,cur)}，最高 ${money(max,cur)}">
-  ${ticks.map(v=>`<line x1="${CHART.left}" x2="${CHART.right}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)" stroke-dasharray="3 4"/><text x="${CHART.left-8}" y="${y(v)+4}" text-anchor="end">${money(v,cur)}</text>`).join("")}
+  ${ticks.map(v=>`<line x1="${CHART.left}" x2="${CHART.right}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)" stroke-dasharray="3 4"/><text x="0" y="${y(v)+4}">${num(v,cur)}</text>`).join("")}
   <path d="${d}" fill="none" style="stroke:var(--blue)" stroke-width="3"/>
   <line class="cursor" x1="${CHART.right}" x2="${CHART.right}" y1="4" y2="124" style="stroke:var(--muted)" visibility="hidden"/>
   <circle cx="${x(to)}" cy="${y(val(p.now))}" r="5" style="fill:var(--amber)"/></svg>

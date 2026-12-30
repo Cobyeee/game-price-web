@@ -101,6 +101,10 @@ button.info{width:24px;height:24px;min-height:0;padding:0;border-radius:50%;font
 .sheet h2{margin:0}.sheet p{margin:12px 0 0;line-height:1.7}
 button.x{width:40px;height:40px;padding:0;flex:none;border-radius:50%}
 .swipe{display:flex;flex-direction:column;gap:12px;touch-action:pan-y}
+h1.brand{display:flex;align-items:center;gap:10px}h1.brand img{width:36px;height:36px;border-radius:9px}
+.sec{margin-top:20px}
+.swipe{overflow:hidden;overflow:clip}.pane{display:flex;flex-direction:column;gap:12px}
+button.danger{color:var(--red);border-color:var(--red);background:none;margin-top:24px}
 </style>
 </head>
 <body>
@@ -117,7 +121,7 @@ const FLAGS={
   JP:`<rect width="30" height="20" fill="#fff"/><circle cx="15" cy="10" r="6" fill="#bc002d"/>`,
   HK:`<rect width="30" height="20" fill="#de2910"/>${[0,72,144,216,288].map(a=>`<path transform="rotate(${a} 15 10)" d="M15 10C11 8 11.5 3.5 15.5 3C13.5 5 16.5 7 15 10Z" fill="#fff"/>`).join("")}`};
 const flag=c=>FLAGS[c]?`<svg class="flag" viewBox="0 0 30 20" role="img" aria-label="${NAMES[c]}">${FLAGS[c]}</svg>`:"";
-/* 剛發售圖示：遊戲卡插進插槽一半 */
+/* 新發售圖示：遊戲卡插進插槽一半 */
 const CARD_ICON=`<svg class="cardin" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.500 .5h5L11.500 2.500v9h-7z" fill="currentColor"/><rect x="6" y="3.500" width="4" height="3.500" rx=".6" fill="#FFC857"/><path d="M.500 8.500h2.500V13h10V8.500h2.500V14a1.500 1.500 0 0 1-1.500 1.500H2A1.500 1.500 0 0 1 .500 14z" fill="currentColor"/></svg>`;
 const ZONES={TW:"Asia/Taipei",JP:"Asia/Tokyo",HK:"Asia/Hong_Kong"};
 const BASE=(window.CONFIG?.SUPABASE_URL||"").trim().replace(/\/+$/,"");
@@ -224,6 +228,15 @@ async function checkGoogle(){ // 後台開啟 Google 登入後，按鈕才會出
     googleNote=googleOn?"":"Google 登入還沒在 Supabase 開啟";
   }catch(e){googleNote="暫時無法確認 Google 登入狀態（"+e.message+"）"}
   if(!session)render();
+}
+async function deleteAccount(){
+  const guest=session.guest;
+  if(!confirm(guest?"要刪除這台裝置上的喜愛、購買記錄和設定嗎？刪除後無法復原。":`要刪除帳號 ${session.email} 嗎？喜愛、購買記錄和設定會一起刪除，無法復原。`))return;
+  if(!guest){
+    if(!confirm("再確認一次：真的要永久刪除帳號嗎？"))return;
+    await api("rpc/delete_me","POST",{});
+  }else save("guest",null);
+  logout();toast(guest?"記錄已刪除":"帳號已刪除");
 }
 function loginPage(){
   const g='<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.600 1.2 9.100 3.600l6.800-6.800C35.800 2.400 30.300 0 24 0 14.600 0 6.500 5.400 2.600 13.200l7.900 6.200C12.400 13.700 17.700 9.5 24 9.5z"/><path fill="#4285F4" d="M46.100 24.500c0-1.6-.1-3.100-.4-4.500H24v9h12.400c-.5 2.9-2.100 5.300-4.6 6.9l7.6 5.9c4.400-4.100 6.700-10.100 6.700-17.3z"/><path fill="#FBBC05" d="M10.500 28.600c-.5-1.4-.8-3-.8-4.600s.3-3.2.8-4.6l-7.9-6.2C1 16.500 0 20.100 0 24s1 7.5 2.6 10.800z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.8l-7.6-5.9c-2.100 1.4-4.9 2.300-8.3 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.500 42.6 14.600 48 24 48z"/></svg>';
@@ -356,7 +369,7 @@ function convert(v,from){
 const num=(v,cur)=>Number(v).toLocaleString("en-US",{maximumFractionDigits:["TWD","JPY"].includes(cur)?0:2});
 const PRE={TWD:"NT$",JPY:"JPY ",HKD:"HK$",USD:"US$"};
 const money=(v,cur)=>(PRE[cur]||cur+" ")+num(v,cur);
-function shown(v,cur){const x=convert(v,cur),to=data.set.currency;return x==null?money(v,cur):(cur===to?"":"約 ")+money(x,to)}
+function shown(v,cur){const x=convert(v,cur),to=data.set.currency;return x==null?money(v,cur):money(x,to)}
 function offers(g){ // 使用者選的國家，便宜到貴
   return data.set.countries.map(c=>({c,p:current(g,c)})).filter(o=>o.p)
     .sort((a,b)=>(convert(a.p.now,a.p.currency)??1e12)-(convert(b.p.now,b.p.currency)??1e12));
@@ -448,7 +461,7 @@ function releaseBanner(){
 }
 function releaseTag(g){
   if(!data.fav.has(g.jp_nsuid))return "";
-  if(justReleased(g))return ` <span class="tag low">${CARD_ICON}剛發售</span>`;
+  if(justReleased(g))return ` <span class="tag low">${CARD_ICON}新發售</span>`;
   if(isUpcoming(g)){const [,m,d]=releaseDay(g).split("-");return ` <span class="tag">📅 ${+m}/${+d} 發售</span>`}
   return "";
 }
@@ -465,7 +478,7 @@ function targetCard(g){
   const names={TWD:"TWD 台幣",JPY:"JPY 日圓",HKD:"HKD 港幣",USD:"USD 美元"};
   const value=t&&t.currency!==data.set.currency?convert(t.amount,t.currency):null;
   return `<form id="target" data-id="${esc(g.jp_nsuid)}" class="card col"><b>🎯 目標價</b>
-    <div class="muted">${!t?"選幣別後輸入金額，低於這個價格時打開 App 會提醒你":targetHit(g)?"已到達目標價！":"目前還沒到目標價"}${value==null?"":`（目標約 ${money(value,data.set.currency)}）`}</div>
+    <div class="muted">${!t?"選幣別後輸入金額，低於這個價格時打開 App 會提醒你":targetHit(g)?"已到達目標價！":"目前還沒到目標價"}${value==null?"":`（目標 ${money(value,data.set.currency)}）`}</div>
     <div class="row"><select name="currency" aria-label="目標價幣別" style="width:auto;flex:none">${CURRENCIES.map(c=>`<option value="${c}" ${c===cur?"selected":""}>${names[c]}</option>`).join("")}</select>
     <input class="grow" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="目標價金額" placeholder="金額" style="min-width:0;width:100%" value="${t?t.amount:""}"><button class="primary" style="flex:none">儲存</button></div>
     ${t?'<div class="muted">清空金額後按儲存即可取消</div>':""}</form>`;
@@ -492,6 +505,19 @@ function spending(list){
       +section("依購買方式",group(b=>isCard(b)?"實體卡":"數位版"))
       +section("依版本／商店",group(b=>isCard(b)?"實體 · "+(b.version||"未填版本"):"數位 · "+(NAMES[b.country]||b.country||"未填"))):""}
     <div class="muted">外幣以今天匯率換算${noPrice?`；${noPrice} 筆沒填金額，未計入`:""}${noRate?`；${noRate} 筆目前無法換算，未計入`:""}</div></div>`;
+}
+/* NSO 會員：價格很少變動，直接寫在這裡。台灣取自 2025/9 新聞報導，香港、日本取自官網 */
+const NSO_PLANS=[["個人 1 個月","p1"],["個人 3 個月","p3"],["個人 12 個月","p12"],["家庭 12 個月","f12"],["個人 12 個月＋擴充包","x12"],["家庭 12 個月＋擴充包","xf12"]];
+const NSO=[{c:"TW",cur:"TWD",url:"https://www.nintendo.com/tw/nintendo-switch-online/plan/index.html",price:{p1:79,p3:199,p12:599,f12:1179,x12:1279,xf12:2399}},
+  {c:"HK",cur:"HKD",url:"https://www.nintendo.com/hk/hardware/switch/onlineservice/pricing/",price:{p1:25,p3:65,p12:155,f12:295,xf12:575}},
+  {c:"JP",cur:"JPY",url:"https://www.nintendo.com/jp/nintendo-switch-online/plan/index.html",price:{p1:400,p3:1000,p12:3000,f12:5800,x12:5900,xf12:9900}}];
+function nsoBlock(){
+  const rows=NSO_PLANS.map(([label,k])=>{
+    const offers=NSO.filter(n=>n.price?.[k]!=null).map(n=>{const x=convert(n.price[k],n.cur);
+      return `<div style="text-align:right">${flag(n.c)} <span class="price">${x==null?money(n.price[k],n.cur):money(x,data.set.currency)}</span>${n.cur!==data.set.currency&&x!=null?`<div class="muted">${money(n.price[k],n.cur)}</div>`:""}</div>`}).join("");
+    return `<div class="card between"><b class="grow">${label}</b><div>${offers}</div></div>`}).join("");
+  return `<div class="sec"><h2>NSO 會員</h2></div>${rows}
+    <div class="muted">固定價格表（2026/12/30 查詢），訂閱前請以官網為準：${NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]} ↗</a>`).join("　")}</div>`;
 }
 const hotTabs=()=>`<div class="tabs sub">${[["switch2","Switch 2"],["switch","Switch"]].map(([k,l])=>`<button class="${ui.hot===k?"on":""}" data-act="hot" data-v="${k}">${l}</button>`).join("")}</div>`;
 const hotName=x=>x.title_zh||x.title;
@@ -525,7 +551,7 @@ function relList(key,n,filtered){ // 首頁不套用篩選
   need(items.map(x=>x.nsuid)); // 要在產生畫面之前呼叫
   return items.map(relRow).join("")||`<div class="card muted">${data.releases?.[key]?.length?"沒有這個平台的遊戲":EMPTY[key]}</div>`;
 }
-const relBlock=key=>`<div class="between"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
+const relBlock=key=>`<div class="between sec"><h2>${REL[key]}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
 const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]}</h1><div class="muted">台灣任天堂發售時間表 · ${key==="new"?"最近 7 天 · ":""}共 ${relItems(key).length} 筆</div>${platformChips(key)}${relList(key,ui.relN,true)}${relItems(key).length>ui.relN?'<button data-act="relmore">顯示更多</button>':""}`;
 
 /* ---------- 搜尋 ---------- */
@@ -594,15 +620,15 @@ const views={
   home(){
     const q=(ui.q.home||"").trim();
     if(q)return searchBox()+searchAll(q);
-    const hot=hotList().slice(0,3), favs=favSort(myGames(data.fav));
+    const hot=hotList().slice(0,3);
     return `${searchBox()}${releaseBanner()}${targetBanner()}${saleBanner()}
-    <div class="between"><h2>史低遊戲 ${infoBtn("low")}</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
+    <div class="between sec"><h2>史低遊戲 ${infoBtn("low")}</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${list(lows().slice(0,3),"目前沒有史低遊戲")}
-    <div class="between"><h2>熱門遊戲 ${infoBtn("hot")}</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
-    ${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}
-    ${hot.map(x=>hotRow(x)).join("")||HOT_EMPTY}</div>
+    <div class="between sec"><h2>熱門遊戲 ${infoBtn("hot")}</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
+    ${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}<div class="pane">
+    ${hot.map(x=>hotRow(x)).join("")||HOT_EMPTY}</div></div>
     ${relBlock("new")}${relBlock("upcoming")}
-    <h2>喜愛的遊戲</h2>${list(favs,"還沒有喜愛的遊戲，點愛心加入")}`;
+    ${nsoBlock()}`;
   },
   new(){return relPage("new")},
   upcoming(){return relPage("upcoming")},
@@ -611,8 +637,8 @@ const views={
   popular(){
     const l=hotList();
     need(l.map(x=>x.nsuid));
-    return `<h1>熱門遊戲 ${infoBtn("hot")}</h1>${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}
-    ${l.map(x=>hotRow(x)).join("")||HOT_EMPTY}</div>`;
+    return `<h1>熱門遊戲 ${infoBtn("hot")}</h1>${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}<div class="pane">
+    ${l.map(x=>hotRow(x)).join("")||HOT_EMPTY}</div></div>`;
   },
   favorites(){
     const all=favSort(myGames(data.fav)), f=found("favorites",all,gameMatch).filter(g=>passes("favorites",g));
@@ -630,6 +656,7 @@ const views={
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
     return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>`}
+    <button class="danger" data-act="deleteaccount">${session.guest?"刪除這台裝置上的記錄":"刪除帳號"}</button>
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
@@ -750,7 +777,7 @@ function buyInfo(g){
     +(mine.length?`<button data-act="buy" data-id="${esc(g.jp_nsuid)}">＋ 再新增一筆購買記錄</button>`
     :'<div class="card muted">還沒有購買記錄，按上面的「加入已購買」新增</div>');
 }
-function searchBox(){return `<h1>遊戲貨架</h1>${searchInput("home","搜尋遊戲")}`}
+function searchBox(){return `<h1 class="brand"><img src="logo192.png" alt="">遊戲貨架</h1>${searchInput("home","搜尋遊戲")}`}
 function chart(g,c,p){
   const h=priceHistory(g,c), from=Date.parse(daysAgo(ui.range)), to=Date.parse(today());
   const before=h.filter(r=>Date.parse(r.day)<=from).pop();
@@ -831,8 +858,8 @@ function render(){
     lastRoute=route;if(page==="home"){ui.relN=30;ui.filter={};ui.panel=null}Object.assign(ui,{tab:sub==="buy"?"buy":keep?ui.tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
   app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg),sub);
   nav.hidden=false;
-  const sales=new Set([...favSales(),...targetHits(),...newReleases()]).size;
-  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款有提醒">${sales}</i>`:""}</a>`).join("");
+  const sales=favSales().length;
+  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款特價中">${sales}</i>`:""}</a>`).join("");
 }
 async function start(){
   if(!BASE)return render();
@@ -853,11 +880,11 @@ document.addEventListener("click",async ev=>{
   const {act,v,id}=el.dataset;
   if(el.tagName==="A")ev.preventDefault();
   try{
-    if(act==="from")ui.from=v; else if(act==="hot")ui.hot=v; else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
+    if(act==="from")ui.from=v; else if(act==="hot")return switchHot(v); else if(act==="tab")ui.tab=v; else if(act==="range")ui.range=+v;
     else if(act==="open")ui.open=ui.open===v?"":v; else if(act==="all")ui.allCountries=!ui.allCountries;
     else if(act==="guest"){session={guest:true,email:"guest"};save("session",session);location.hash="#/home";return start()}
     else if(act==="info")return openInfo(v); else if(act==="closeinfo")return closeModal(); else if(act==="gofav"){ui.filter.favorites={st:[v]};ui.panel=null;return location.hash="#/favorites"}
-    else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
+    else if(act==="deleteaccount")return deleteAccount(); else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
     else if(act==="panel")ui.panel=ui.panel===v?null:v; else if(act==="clearfilter")ui.filter[v]={};
     else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
@@ -919,15 +946,33 @@ document.addEventListener("compositionend",ev=>{if(ev.target.id==="search")ev.ta
 addEventListener("hashchange",render);
 document.querySelector("nav").addEventListener("click",ev=>{const a=ev.target.closest("a");if(!a)return;
   ui.filter={};ui.panel=null;ui.relN=30;if(a.getAttribute("href")===location.hash)render()});
-/* 熱門遊戲：左右滑動切換平台 */
-let touch=null;
-document.addEventListener("touchstart",ev=>{touch=ev.touches.length===1&&ev.target.closest("[data-swipe]")?ev.touches[0]:null},{passive:true});
-document.addEventListener("touchend",ev=>{
+/* 熱門遊戲：清單跟著手指移動，放開後滑出、換另一個平台滑入 */
+const still=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
+async function switchHot(next,from=0){
+  if(next===ui.hot)return;
+  const dir=next==="switch"?-1:1, pane=$(".pane");
+  if(pane&&!still())await pane.animate([{transform:`translateX(${from}px)`,opacity:1},{transform:`translateX(${dir*100}%)`,opacity:0}],{duration:170,easing:"ease-in",fill:"forwards"}).finished;
+  ui.hot=next;render();
+  if(!still())$(".pane")?.animate([{transform:`translateX(${-dir*100}%)`,opacity:0},{transform:"none",opacity:1}],{duration:220,easing:"ease-out"});
+}
+let touch=null, drag=0;
+document.addEventListener("touchstart",ev=>{touch=ev.touches.length===1&&ev.target.closest("[data-swipe]")?ev.touches[0]:null;drag=0},{passive:true});
+document.addEventListener("touchmove",ev=>{
   if(!touch)return;
-  const dx=ev.changedTouches[0].clientX-touch.clientX, dy=ev.changedTouches[0].clientY-touch.clientY;touch=null;
-  if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy)*1.5)return;
-  const next=dx<0?"switch":"switch2"; if(next!==ui.hot){ui.hot=next;render()}
+  const dx=ev.touches[0].clientX-touch.clientX, dy=ev.touches[0].clientY-touch.clientY, pane=$(".pane");
+  if(!drag&&(Math.abs(dx)<10||Math.abs(dx)<Math.abs(dy)*1.5))return;
+  drag=dx; const edge=(dx<0)===(ui.hot==="switch"); // 已經在最邊邊就只移一點點
+  if(pane)pane.style.transform=`translateX(${edge?dx/5:dx}px)`;
 },{passive:true});
+function endTouch(){
+  if(!touch)return; const dx=drag, pane=$(".pane");touch=null;drag=0;
+  if(!pane||!dx)return;
+  const next=dx<0?"switch":"switch2";
+  if(Math.abs(dx)>=60&&next!==ui.hot)return switchHot(next,dx);
+  pane.style.transform="";if(!still())pane.animate([{transform:`translateX(${dx/3}px)`},{transform:"none"}],{duration:180});
+}
+document.addEventListener("touchend",endTouch,{passive:true});
+document.addEventListener("touchcancel",endTouch,{passive:true});
 $("#modal").addEventListener("click",ev=>{if(ev.target.id==="modal"&&!ui.buyId)closeModal()});
 start();
 </script>

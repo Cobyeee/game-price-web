@@ -107,6 +107,19 @@ h1.brand{display:flex;align-items:center;gap:10px}h1.brand img{width:36px;height
 .nso3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;align-items:start;white-space:nowrap}.nso3 .price{font-size:16px}.nso3 .muted{padding-left:22px}.nso3 span.muted{padding:0}
 @media (max-width:370px){.card.nso{padding-left:10px;padding-right:10px}.nso3{gap:2px}.nso3 .price{font-size:13px}.nso3 .flag{width:14px;height:10px}.nso3 .muted{padding-left:18px;font-size:11px}}
 .swipe{overflow:hidden;overflow:clip}.pane{position:relative}.slide{display:flex;flex-direction:column;gap:12px}.slide.off{position:absolute;top:0;width:100%}.slide.next{left:calc(100% + 16px)}.slide.prev{right:calc(100% + 16px)}
+textarea{font:inherit;color:inherit;width:100%;border:0;border-radius:10px;background:var(--field);padding:10px 12px;resize:vertical}
+.tabs.six{display:grid;grid-template-columns:repeat(3,1fr)}
+button.rating{display:flex;align-items:center;gap:8px;margin-left:auto;padding:0;min-height:32px;border:0;background:none}
+.stars{font-size:18px;line-height:1;background:linear-gradient(90deg,var(--amber) var(--p),var(--line) var(--p));-webkit-background-clip:text;background-clip:text;color:transparent}
+.pick{display:flex;flex-direction:row-reverse;justify-content:flex-end}.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.pick label{display:block;font-size:34px;line-height:1.2;padding:0 4px;color:var(--line);cursor:pointer}
+.pick input:checked~label{color:var(--amber)}.pick input:focus-visible+label{outline:2px solid var(--blue)}
+label.check{display:flex;flex-direction:row;align-items:center;gap:8px}label.check input{width:20px;height:20px}
+.said{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+button.spoil{align-self:flex-start;color:var(--muted)}
+.acts{display:flex;justify-content:flex-end;gap:16px}.acts:empty{display:none}
+button.textbtn{border:0;background:none;padding:0;min-height:28px;color:var(--muted);font-size:14px}
+.replies{display:flex;flex-direction:column;gap:12px;border-left:3px solid var(--line);padding-left:12px}
 button.danger{color:var(--red);border-color:var(--red);background:none;margin-top:24px}
 </style>
 </head>
@@ -132,7 +145,7 @@ const KEY=(window.CONFIG?.SUPABASE_KEY||"").trim();
 const DEFAULTS={theme:"dark",currency:"TWD",home:"TW",countries:["TW","JP","HK"]};
 let session=load("session"), data=null;
 const LOADER=document.getElementById("app").innerHTML; // 開啟畫面的載入動畫
-const ui={q:{},psort:"date_desc",hot:"switch2",from:"hk",tab:"info",open:"",range:30,allCountries:false,more:false,filter:{},relN:30};
+const ui={q:{},psort:"date_desc",hot:"switch2",from:"hk",tab:"info",open:"",range:30,allCountries:false,more:false,filter:{},relN:30,draft:{},spoil:new Set(),reply:null};
 function applyTheme(t){
   const light=t==="light";
   if(light)document.documentElement.dataset.theme="light";else delete document.documentElement.dataset.theme;
@@ -198,7 +211,7 @@ async function api(path,method="GET",body){
     catch(e){if(e.status>=400&&e.status<500)logout();throw e}
   }
   const r=await fetch(`${BASE}/rest/v1/${path}`,{method,body:body?JSON.stringify(body):undefined,
-    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=representation"}});
+    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:/^report\b/.test(path)?"return=minimal":/^(profile|review|post)\b/.test(path)?"return=representation":"resolution=merge-duplicates,return=representation"}});
   const t=await r.text();
   if(!r.ok)throw new Error(`資料庫錯誤 ${r.status}：${t.slice(0,150)}`);
   return t?JSON.parse(t):[];
@@ -207,7 +220,7 @@ async function all(path){ // 分頁讀取，避免超過單次上限
   let out=[];
   for(let from=0;;from+=1000){const p=await api(`${path}&limit=1000&offset=${from}`);out=out.concat(p);if(p.length<1000)return out}
 }
-function logout(){session=null;data=null;save("session",null);save("cache",null);render();checkGoogle()}
+function logout(){ui.draft={};session=null;data=null;save("session",null);save("cache",null);render();checkGoogle()}
 
 /* ---------- Google 登入 ---------- */
 let googleOn=false, googleNote="", loginError="";
@@ -234,7 +247,7 @@ async function checkGoogle(){ // 後台開啟 Google 登入後，按鈕才會出
 }
 async function deleteAccount(){
   const guest=session.guest;
-  if(!confirm(guest?"要刪除這台裝置上的喜愛、購買記錄和設定嗎？刪除後無法復原。":`要刪除帳號 ${session.email} 嗎？喜愛、購買記錄和設定會一起刪除，無法復原。`))return;
+  if(!confirm(guest?"要刪除這台裝置上的喜愛、購買記錄和設定嗎？刪除後無法復原。":`要刪除帳號 ${session.email} 嗎？喜愛、購買記錄、設定、評價和留言會一起刪除，無法復原。`))return;
   if(!guest){
     if(!confirm("再確認一次：真的要永久刪除帳號嗎？"))return;
     await api("rpc/delete_me","POST",{});
@@ -274,7 +287,7 @@ function mountGoogle(){
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
 function saveCache(){
   save("cache",{email:session.email,games:data.games,prices:data.prices,popular:data.popular,releases:data.releases,
-    fav:[...data.fav],bought:data.bought,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
+    fav:[...data.fav],bought:data.bought,profile:data.profile,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
 }
 function readCache(){
   const c=load("cache"); if(!c||c.email!==session.email)return null;
@@ -288,9 +301,10 @@ async function loadData(){
     api("favorite?select=jp_nsuid"),all("purchase?select=*&order=bought_on.desc,id.desc"),api("settings?select=data"),
     fetch("https://open.er-api.com/v6/latest/TWD",{signal:AbortSignal.timeout?.(3000)}).then(r=>r.json()).then(j=>j.rates).catch(()=>old?.rates||null),
     api("catalog?select=*&low=is.true&hidden=is.false&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
+  const profile=await loadProfile();
   data={games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
-        extra:new Map(),asked:new Set(),priced:new Set(),dev:{}};
+        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,social:new Map()};
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
   const pending=ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
@@ -661,7 +675,8 @@ const views={
   },
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
-    return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>`}
+    return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
+    <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label><button>儲存暱稱</button></form>`}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
@@ -713,7 +728,7 @@ const views={
     const hero=art(g);
     return `<button data-act="back" style="align-self:flex-start">‹ 返回</button>
     <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px;padding:6px;border-radius:12px">':""}</div>
-    <div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
+    <div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div>${ratingLine(g)}</div>
     <div class="row"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?`（${countBought(g)} 次）`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}</div>
     ${targetCard(g)}
     <h2>各國價格</h2>
@@ -725,10 +740,117 @@ const views={
       ${ui.open===c?chart(g,c,p):""}</div>`).join("")||'<div class="card muted">目前沒有價格記錄（新遊戲要等下一次每日更新）</div>'}
     ${Object.keys(g.nsuid).length<3?'<div class="muted">這款目前只有部分地區的資料，跨國比價要等日版與港台版配對</div>':""}
     ${os.length>3?`<button data-act="all">${ui.allCountries?"收合":`查看所有國家（${os.length}）`}</button>`:""}
-    <div class="tabs">${[["info","資訊"],["dlc","相關內容"],["media","影音"],["buy","購買資訊"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
-    ${ui.tab==="buy"?buyInfo(g):ui.tab==="dlc"?relatedTab(g):tabs[ui.tab](i,g)}`;
+    <div class="tabs six" id="gametabs">${[["info","資訊"],["dlc","相關內容"],["media","影音"],["buy","購買資訊"],["review","評價"],["talk","討論"]].map(([k,l])=>`<button class="${ui.tab===k?"on":""}" data-act="tab" data-v="${k}">${l}</button>`).join("")}</div>
+    ${ui.tab==="buy"?buyInfo(g):ui.tab==="dlc"?relatedTab(g):ui.tab==="review"?reviewTab(g):ui.tab==="talk"?talkTab(g):tabs[ui.tab](i,g)}`;
   }
 };
+/* ---------- 暱稱、評分、討論區 ---------- */
+const uid=()=>{if(session.guest)return "";try{return JSON.parse(atob(session.access.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub||""}catch(e){return ""}};
+const loadProfile=()=>uid()?api(`profile?select=nickname,banned&user_id=eq.${uid()}`).then(r=>r[0]||null).catch(()=>null):Promise.resolve(null);
+const socialIds=g=>[...new Set([g.jp_nsuid,...Object.values(g.nsuid)])].filter(x=>/^\d{14}$/.test(x||"")); // 各地區編號一起查，配對後舊的發言不會不見
+async function loadSocial(g){
+  const list=socialIds(g).join(","), [reviews,posts]=await Promise.all([
+    api(`review?select=id,user_id,stars,body,spoiler,bought,updated_at,profile(nickname)&game=in.(${list})&order=updated_at.desc&limit=1000`),
+    api(`post?select=id,user_id,parent,body,spoiler,created_at,profile(nickname)&game=in.(${list})&order=created_at.desc&limit=1000`)]);
+  const seen=new Set();
+  return {reviews:reviews.filter(r=>!seen.has(r.user_id)&&seen.add(r.user_id)),posts};
+}
+function social(g){ // 還沒讀到就回傳 null，讀完重畫
+  data.social||=new Map();
+  const key=g.jp_nsuid, got=data.social.get(key);
+  if(got)return got.loading?null:got;
+  if(!socialIds(g).length)return null;
+  const box=data.social, mark={loading:true}; box.set(key,mark);
+  loadSocial(g).catch(()=>({failed:true,reviews:[],posts:[]})).then(r=>{if(box.get(key)===mark){box.set(key,r);render()}});
+  return null;
+}
+async function refreshSocial(g){data.social.set(g.jp_nsuid,await loadSocial(g))}
+const stars=avg=>`<span class="stars" style="--p:${Math.round(avg*20)}%" role="img" aria-label="${avg.toFixed(1)} 顆星">★★★★★</span>`;
+const average=list=>list.reduce((a,r)=>a+r.stars,0)/list.length;
+function ratingLine(g){
+  if(!socialIds(g).length)return "";
+  const sc=social(g);
+  if(sc?.failed)return "";
+  const n=sc?.reviews.length||0;
+  return `<button class="rating" data-act="gotoreview">${stars(n?average(sc.reviews):0)}<span>${!sc?"…":n?`<b>${average(sc.reviews).toFixed(1)}</b>（${n}）`:"尚無評分"}</span></button>`;
+}
+const who=x=>esc(x.profile?.nickname||"（無暱稱）");
+const day=t=>new Date(t).toLocaleDateString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit"});
+function bodyHtml(kind,x){
+  if(!x.body)return "";
+  return x.spoiler&&!ui.spoil.has(kind+x.id)?`<button class="spoil" data-act="spoil" data-v="${kind}${x.id}">含劇透，點一下顯示</button>`:`<p class="said">${esc(x.body)}</p>`;
+}
+const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
+  ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
+  :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}">檢舉</button>`}</div>`;
+/* 打到一半的字先記著，畫面重畫時不會消失 */
+const draft=(key,fallback="")=>ui.draft[key]??fallback;
+const nickField=key=>data.profile?.nickname?"":`<label>暱稱（第一次發言要先取，大家看得到）<input name="nickname" data-draft="${key}" value="${esc(draft(key))}" minlength="2" maxlength="16" required></label><div class="muted">請勿人身攻擊或貼廣告，劇透請記得勾選。</div>`;
+const spoilBox=(key,on)=>`<label class="check"><input type="checkbox" name="spoiler" data-draft="${key}" ${draft(key,on)?"checked":""}>有劇透</label>`;
+function writeGate(what){
+  if(session.guest)return `<div class="card col"><span class="muted">登入後才能${what}</span><button class="primary" data-act="logout">改用 Google 登入</button></div>`;
+  if(data.profile?.banned)return '<div class="card muted">你的發言功能已停用</div>';
+  return "";
+}
+const socialWait=(g,sc)=>!socialIds(g).length?'<div class="card muted">這款遊戲還沒有商店編號，暫時不能評分或討論</div>'
+  :!sc?'<div class="card muted">載入中…</div>':sc.failed?'<div class="card col"><span class="muted">讀取失敗</span><button data-act="retrysocial">重試</button></div>':"";
+function reviewTab(g){
+  const sc=social(g), wait=socialWait(g,sc); if(wait)return wait;
+  const mine=sc.reviews.find(r=>r.user_id===uid()), id=g.jp_nsuid, k=n=>`r:${id}:${n}`;
+  const picked=+draft(k("stars"),mine?.stars||0);
+  const form=writeGate("評分")||`<form class="card col" data-social="review" data-id="${esc(id)}">
+    <b>${mine?"我的評價":"寫評價"}</b>
+    <div class="pick" role="radiogroup" aria-label="評分">${[5,4,3,2,1].map(n=>`<input type="radio" name="stars" id="s${n}" value="${n}" data-draft="${k("stars")}" ${picked===n?"checked":""} required><label for="s${n}" aria-label="${n} 顆星">★</label>`).join("")}</div>
+    ${nickField(k("nick"))}
+    <textarea name="body" data-draft="${k("body")}" maxlength="500" rows="3" placeholder="想說的話（可以不填）" aria-label="評價內容">${esc(draft(k("body"),mine?.body||""))}</textarea>
+    <div class="between">${spoilBox(k("spoiler"),mine?.spoiler)}${countBought(g)?`<label class="check"><input type="checkbox" name="bought" data-draft="${k("bought")}" ${draft(k("bought"),mine?.bought)?"checked":""}>標示「已購買」</label>`:""}</div>
+    <button class="primary">${mine?"更新評價":"送出評價"}</button>
+  </form>`;
+  return form+(sc.reviews.map(r=>`<div class="card col"><div class="between"><span class="grow"><b>${who(r)}</b> ${r.bought?'<span class="tag zh">已購買</span>':""}</span><span class="muted">${day(r.updated_at)}</span></div>
+    <div>${stars(r.stars)}</div>${bodyHtml("review",r)}${actions("review",r)}</div>`).join("")||'<div class="card muted">還沒有人評價</div>');
+}
+function postForm(g,parent){
+  const k=n=>`p:${g.jp_nsuid}:${parent||0}:${n}`;
+  return `<form class="${parent?"col":"card col"}" data-social="post" data-id="${esc(g.jp_nsuid)}" data-parent="${parent||""}">
+    ${nickField(k("nick"))}
+    <textarea name="body" data-draft="${k("body")}" maxlength="500" rows="${parent?2:3}" required placeholder="${parent?"回覆…":"這款好玩嗎？哪一關過不去？"}" aria-label="${parent?"回覆內容":"留言內容"}">${esc(draft(k("body")))}</textarea>
+    <div class="between">${spoilBox(k("spoiler"))}<button class="primary">${parent?"送出回覆":"送出留言"}</button></div></form>`;
+}
+function talkTab(g){
+  const sc=social(g), wait=socialWait(g,sc); if(wait)return wait;
+  const gate=writeGate("留言"), tops=sc.posts.filter(p=>!p.parent);
+  return (gate||postForm(g))+(tops.map(p=>{
+    const replies=sc.posts.filter(r=>r.parent===p.id).reverse();
+    const line=x=>`<div class="between"><b class="grow">${who(x)}</b><span class="muted">${day(x.created_at)}</span></div>${bodyHtml("post",x)}`;
+    return `<div class="card col">${line(p)}
+      ${actions("post",p,gate?"":`<button class="textbtn" data-act="replyto" data-id="${p.id}">回覆</button>`)}
+      ${replies.length?`<div class="replies">${replies.map(r=>`<div class="col">${line(r)}${actions("post",r)}</div>`).join("")}</div>`:""}
+      ${!gate&&ui.reply===p.id?postForm(g,p.id):""}</div>`}).join("")||'<div class="card muted">還沒有留言，來問第一個問題吧</div>');
+}
+async function saveNickname(nickname){
+  nickname=nickname.trim();
+  if(nickname.length<2||nickname.length>16)throw new Error("暱稱要 2～16 個字");
+  await api(data.profile?`profile?user_id=eq.${uid()}`:"profile",data.profile?"PATCH":"POST",{nickname});
+  data.profile={...data.profile,nickname};data.social?.clear();
+}
+const friendly=m=>/profile_nickname|23505[^]*nickname/.test(m)?"這個暱稱有人用了":/profile_nickname_check|23514[^]*profile/.test(m)?"暱稱要 2～16 個字，也不能用管理員、官方這類字"
+  :/row-level security/.test(m)?"你的發言功能已停用":/發言太快/.test(m)?"發言太快了，請等一分鐘":/只能回覆/.test(m)?"這則留言已經不在了":m;
+async function sendSocial(f,v){
+  const g=findGame(f.dataset.id), kind=f.dataset.social; if(!g)return;
+  if(v.nickname!=null)await saveNickname(v.nickname);
+  const body=(v.body||"").trim(), spoiler=!!v.spoiler, prefix=kind==="review"?`r:${g.jp_nsuid}:`:`p:${g.jp_nsuid}:${f.dataset.parent||0}:`;
+  if(kind==="review"){
+    const row={stars:+v.stars,body,spoiler,bought:!!v.bought}, mine=data.social.get(g.jp_nsuid)?.reviews?.find(r=>r.user_id===uid())
+      ||(await loadSocial(g)).reviews.find(r=>r.user_id===uid());
+    await api(mine?`review?id=eq.${mine.id}`:"review",mine?"PATCH":"POST",mine?row:{game:g.jp_nsuid,...row});
+  }else{
+    if(!body)throw new Error("請先輸入內容");
+    await api("post","POST",{game:g.jp_nsuid,parent:+f.dataset.parent||null,body,spoiler});
+    ui.reply=null;
+  }
+  for(const key of Object.keys(ui.draft))if(key.startsWith(prefix))delete ui.draft[key];
+  await refreshSocial(g);render();toast(kind==="review"?"評價已送出":"已送出");
+}
 const tabs={
   info(i,g){
     const intro=i.intro_zh||[i.intro_ja,i.intro_en].filter(Boolean).join("\n\n");
@@ -862,7 +984,7 @@ function render(){
   const [,page="home",arg="",sub=""]=location.hash.split("/");
   const route=page+"/"+arg+(page==="item"?"/"+sub:"");
   if(route!==lastRoute){const keep=page==="item"||(page==="game"&&lastRoute.startsWith("item/")); // 從追加內容返回時留在原頁籤
-    lastRoute=route;if(page==="home"){ui.relN=30;ui.filter={};ui.panel=null}Object.assign(ui,{tab:sub==="buy"?"buy":keep?ui.tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
+    lastRoute=route;if(page==="game"){data.social?.clear();ui.reply=null;ui.spoil.clear()}if(page==="home"){ui.relN=30;ui.filter={};ui.panel=null}Object.assign(ui,{tab:sub==="buy"?"buy":keep?ui.tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
   app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg),sub);
   nav.hidden=false;
   const sales=favSales().length;
@@ -893,7 +1015,16 @@ document.addEventListener("click",async ev=>{
     else if(act==="info")return openInfo(v); else if(act==="closeinfo")return closeModal(); else if(act==="gofav"){ui.filter.favorites={st:[v]};ui.panel=null;return location.hash="#/favorites"}
     else if(act==="deleteaccount")return deleteAccount(); else if(act==="retrylogin")return checkGoogle(); else if(act==="relmore")ui.relN+=30; else if(act==="stats")ui.stats=!ui.stats; else if(act==="filter"){const [page,k,val]=v.split("|"),f=ui.filter[page]||={},l=f[k]||[];f[k]=l.includes(val)?l.filter(x=>x!==val):[...l,val]}
     else if(act==="panel")ui.panel=ui.panel===v?null:v; else if(act==="clearfilter")ui.filter[v]={};
-    else if(act==="more")ui.more=!ui.more; else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return document.querySelector(".tabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
+    else if(act==="more")ui.more=!ui.more; else if(act==="gotoreview"){ui.tab="review";render();return $("#gametabs")?.scrollIntoView({behavior:"smooth"})}
+    else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
+    else if(act==="report"){
+      if(!confirm("要檢舉這則內容嗎？"))return;
+      try{await api("report","POST",{kind:v,target:+id})}catch(e){if(!/23505/.test(e.message))throw e}
+      return toast("已收到檢舉");
+    }else if(act==="delsocial"){
+      if(!confirm(v==="post"?"要刪除這則留言嗎？底下的回覆也會一起刪除。":"要刪除你的評價嗎？"))return;
+      await api(`${v==="post"?"post":"review"}?id=eq.${+id}`,"DELETE");data.social.clear();
+    } else if(act==="buy")return openBuy(id); else if(act==="viewbuy")return location.hash=`#/game/${id}/buy`; else if(act==="editbuy")return editBuy(+id); else if(act==="gotobuy"){ui.tab="buy";render();return $("#gametabs")?.scrollIntoView({behavior:"smooth"})} else if(act==="close")return closeModal();
     else if(act==="back")return window.history.length>1?window.history.back():location.hash="#/home";
     else if(act==="reload")return start(); else if(act==="logout")return logout();
     else if(act==="fav"){
@@ -908,10 +1039,12 @@ document.addEventListener("click",async ev=>{
 });
 document.addEventListener("submit",async ev=>{
   ev.preventDefault();
-  const f=ev.target, v=Object.fromEntries(new FormData(f)), btn=f.querySelector("button");
+  const f=ev.target, v=Object.fromEntries(new FormData(f)), btn=f.querySelector("button.primary")||f.querySelector("button");
   btn.disabled=true;
   try{
-    if(f.id==="target"){
+    if(f.dataset.social){await sendSocial(f,v);btn.disabled=false}
+    else if(f.id==="nickform"){await saveNickname(v.nickname);delete ui.draft.nickname;render();toast("暱稱已儲存")}
+    else if(f.id==="target"){
       const id=f.dataset.id, amount=v.amount===""?0:+v.amount, targets={...data.set.targets};
       if(amount>0)targets[id]={amount,currency:v.currency};else delete targets[id];
       const before=data.set.targets; data.set.targets=targets;
@@ -928,7 +1061,7 @@ document.addEventListener("submit",async ev=>{
       data.bought.sort((a,b)=>b.bought_on.localeCompare(a.bought_on));
       closeModal();render();toast(record?"已更新":"已加入已購買");
     }
-  }catch(e){toast(e.message);btn.disabled=false}
+  }catch(e){toast(friendly(e.message));btn.disabled=false}
 });
 document.addEventListener("change",async ev=>{
   const t=ev.target;
@@ -944,6 +1077,7 @@ document.addEventListener("change",async ev=>{
   try{await saveSettings()}catch(e){toast(e.message)}
 });
 document.addEventListener("input",ev=>{
+  const d=ev.target.dataset.draft; if(d)ui.draft[d]=ev.target.type==="checkbox"?ev.target.checked:ev.target.value;
   if(ev.target.form?.id==="buy"&&ev.target.name==="price")ev.target.dataset.typed="1";
   if(ev.target.id!=="search"||ev.isComposing)return;
   ui.q[ev.target.dataset.key]=ev.target.value;render();

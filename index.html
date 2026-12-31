@@ -622,7 +622,8 @@ const jpName=()=>data.popular?.source==="EU"?"歐洲":"日本";
 const hasHK=()=>!!(data.popular?.hk?.switch2?.length||data.popular?.hk?.switch?.length);
 const hotFrom=()=>hasHK()?ui.from:"jp"; // 香港排行抓不到時整個隱藏，資料回來會自動出現
 const hotList=(k=ui.hot)=>(hotFrom()==="hk"?data.popular?.hk:data.popular)?.[k]||[];
-const regionTabs=()=>!hasHK()?`<div class="muted">${jpName()} eShop 下載排行</div>`:`<div class="tabs">${[["hk","香港熱門"],["jp",jpName()+"熱門"]].map(([k,l])=>`<button class="${ui.from===k?"on":""}" data-act="from" data-v="${k}">${l}</button>`).join("")}</div>`;
+const hotTitle=()=>hasHK()?"熱門遊戲":jpName()+"熱門下載";
+const regionTabs=()=>!hasHK()?"":`<div class="tabs">${[["hk","香港熱門"],["jp",jpName()+"熱門"]].map(([k,l])=>`<button class="${ui.from===k?"on":""}" data-act="from" data-v="${k}">${l}</button>`).join("")}</div>`;
 /* 兩個平台的清單並排放（另一個藏在畫面外），滑動時才能一起移動 */
 function hotPane(n){
   const other=ui.hot==="switch2"?"switch":"switch2";
@@ -728,7 +729,7 @@ const views={
     return `${searchBox()}${releaseBanner()}${targetBanner()}${saleBanner()}
     <div class="between sec"><h2>史低遊戲 ${infoBtn("low")}</h2><a class="muted" href="#/lows">查看全部 ›</a></div>
     ${lowHome()}
-    <div class="between sec"><h2>熱門遊戲 ${infoBtn("hot")}</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
+    <div class="between sec"><h2>${hotTitle()} ${infoBtn("hot")}</h2><a class="muted" href="#/popular">查看更多 ›</a></div>
     ${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}${hotPane(3)}</div>
     ${relBlock("new")}${relBlock("upcoming")}
     ${nsoBlock()}`;
@@ -745,7 +746,7 @@ const views={
     ${lowCards(f.slice(0,ui.lowN))||`<div class="card muted">${filtering("lows")?"沒有符合篩選的遊戲":"目前沒有史低遊戲"}</div>`}
     ${f.length>ui.lowN?'<button data-act="lowmore">載入更多</button>':""}`},
   popular(){
-    return `<h1>熱門遊戲 ${infoBtn("hot")}</h1>${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}${hotPane()}</div>`;
+    return `<h1>${hotTitle()} ${infoBtn("hot")}</h1>${regionTabs()}<div class="swipe" data-swipe>${hotTabs()}${hotPane()}</div>`;
   },
   favorites(){
     const all=favSort(myGames(data.fav)), f=found("favorites",all,gameMatch).filter(g=>passes("favorites",g));

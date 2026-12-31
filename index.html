@@ -220,7 +220,7 @@ async function api(path,method="GET",body){
     catch(e){if(e.status>=400&&e.status<500)logout();throw e}
   }
   const r=await fetch(`${BASE}/rest/v1/${path}`,{method,body:body?JSON.stringify(body):undefined,
-    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:/^report\b/.test(path)?"return=minimal":/^(profile|review|post)\b/.test(path)?"return=representation":"resolution=merge-duplicates,return=representation"}});
+    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:/^(report|block)\b/.test(path)?"return=minimal":/^(profile|review|post)\b/.test(path)?"return=representation":"resolution=merge-duplicates,return=representation"}});
   const t=await r.text();
   if(!r.ok)throw new Error(`資料庫錯誤 ${r.status}：${t.slice(0,150)}`);
   return t?JSON.parse(t):[];
@@ -275,7 +275,7 @@ function loginPage(){
       :googleNote?`<div class="card muted">${esc(googleNote)}</div><button data-act="retrylogin">重試</button>`:'<div class="muted">載入中…</div>'}
       <div class="or">或</div>
       <button class="guest" data-act="guest">先不登入，直接使用</button>
-      <div class="muted">不登入的話，喜愛和購買記錄只存在這台裝置，清除瀏覽資料後會消失</div></div></div>`;
+      <div class="muted">不登入的話，喜愛和購買記錄只存在這台裝置，清除瀏覽資料後會消失</div><div class="muted">使用本服務即表示同意<a class="link" href="terms.html">使用條款</a>與<a class="link" href="privacy.html">隱私權聲明</a></div></div></div>`;
 }
 /* 有設定 GOOGLE_CLIENT_ID 時用 Google 的按鈕：授權畫面顯示本站網址，而不是 supabase.co */
 function mountGoogle(){
@@ -296,7 +296,7 @@ function mountGoogle(){
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
 function saveCache(){
   save("cache",{email:session.email,games:data.games,prices:data.prices,popular:data.popular,releases:data.releases,
-    fav:[...data.fav],bought:data.bought,profile:data.profile,lowTop:data.lowTop,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
+    fav:[...data.fav],bought:data.bought,profile:data.profile,blocks:data.blocks,lowTop:data.lowTop,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
 }
 function readCache(){
   const c=load("cache"); if(!c||c.email!==session.email)return null;
@@ -311,9 +311,10 @@ async function loadData(){
     fetch("https://open.er-api.com/v6/latest/TWD",{signal:AbortSignal.timeout?.(3000)}).then(r=>r.json()).then(j=>j.rates).catch(()=>old?.rates||null),
     api("catalog?select=*&low=is.true&hidden=is.false&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
   const profile=await loadProfile();
+  const blocks=uid()?await api("block?select=blocked,profile(nickname)").catch(()=>old?.blocks||[]):[];
   data={games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
-        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
+        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,blocks,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
   const pending=ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
@@ -764,12 +765,14 @@ const views={
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
     return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
-    <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label><button>儲存暱稱</button></form>`}
+    <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label>${agreeBox("set")}<button>儲存暱稱</button></form>`}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
     <h2>要比價的國家（可複選）</h2>${Object.entries(NAMES).map(([c,l])=>`<div class="card between"><span>${l}</span><input type="checkbox" aria-label="${l}" style="width:24px;height:24px" data-country="${c}" ${s.countries.includes(c)?"checked":""}></div>`).join("")}
     ${data.rates?'<div class="muted">匯率來源：open.er-api.com，僅供參考</div>':'<div class="muted">目前讀不到匯率，價格顯示當地幣別</div>'}
+    ${data.blocks?.length?`<h2>封鎖名單</h2>${data.blocks.map(b=>`<div class="card between"><span>${esc(b.profile?.nickname||"（無暱稱）")}</span><button data-act="unblock" data-v="${esc(b.blocked)}">解除</button></div>`).join("")}`:""}
+    <h2>關於</h2><div class="card col">${[["about.html","關於我們與聯絡方式"],["terms.html","使用條款"],["privacy.html","隱私權聲明"],["delete-account.html","如何刪除帳號"]].map(([u,l])=>`<a class="link" href="${u}">${l} ›</a>`).join("")}</div>
     <button class="danger" data-act="deleteaccount">${session.guest?"刪除這台裝置上的記錄":"刪除帳號"}</button>`;
   },
   developer(name){
@@ -833,7 +836,7 @@ const views={
 };
 /* ---------- 暱稱、評分、討論區 ---------- */
 const uid=()=>{if(session.guest)return "";try{return JSON.parse(atob(session.access.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).sub||""}catch(e){return ""}};
-const loadProfile=()=>uid()?api(`profile?select=nickname,banned&user_id=eq.${uid()}`).then(r=>r[0]||null).catch(()=>null):Promise.resolve(null);
+const loadProfile=()=>uid()?api(`profile?select=*&user_id=eq.${uid()}`).then(r=>r[0]||null).catch(()=>null):Promise.resolve(null);
 const socialIds=g=>[...new Set([g.jp_nsuid,...Object.values(g.nsuid)])].filter(x=>/^\d{14}$/.test(x||"")); // 各地區編號一起查，配對後舊的發言不會不見
 async function loadSocial(g){
   const list=socialIds(g).join(","), [reviews,posts]=await Promise.all([
@@ -869,10 +872,20 @@ function bodyHtml(kind,x){
 }
 const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
-  :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}">檢舉</button>`}</div>`;
+  :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;
+const REASONS=["人身攻擊或仇恨言論","色情或暴力內容","廣告或詐騙","劇透沒有標示","這位使用者一再違規","其他"];
+const notBlocked=x=>!data.blocks?.some(b=>b.blocked===x.user_id);
+function openReport(kind,id,user){
+  const m=$("#modal");ui.buyId=null;
+  m.innerHTML=`<div class="sheet col" role="dialog" aria-modal="true" aria-label="檢舉"><div class="between"><h2>檢舉這則內容</h2><button class="x" data-act="closeinfo" aria-label="關閉">✕</button></div>
+  <form id="report" class="col" data-kind="${kind}" data-id="${esc(id)}">${REASONS.map(r=>`<label class="check"><input type="radio" name="reason" value="${r}" required>${r}</label>`).join("")}<button class="primary">送出檢舉</button></form>
+  <button data-act="block" data-v="${esc(user)}">封鎖這位使用者</button></div>`;
+  m.hidden=false;
+}
 /* 打到一半的字先記著，畫面重畫時不會消失 */
 const draft=(key,fallback="")=>ui.draft[key]??fallback;
-const nickField=key=>data.profile?.nickname?"":`<label>暱稱（第一次發言要先取，大家看得到）<input name="nickname" data-draft="${key}" value="${esc(draft(key))}" minlength="2" maxlength="16" required></label><div class="muted">請勿人身攻擊或貼廣告，劇透請記得勾選。</div>`;
+const agreeBox=key=>data.profile?.terms_at?"":`<label class="check"><input type="checkbox" name="agree" data-draft="${key}:agree" ${draft(key+":agree")?"checked":""} required><span>我同意<a class="link" href="terms.html" target="_blank">使用條款</a>（不得人身攻擊、張貼廣告或違法內容）</span></label>`;
+const nickField=key=>(data.profile?.nickname?"":`<label>暱稱（第一次發言要先取，大家看得到）<input name="nickname" data-draft="${key}" value="${esc(draft(key))}" minlength="2" maxlength="16" required></label><div class="muted">劇透請記得勾選。</div>`)+agreeBox(key);
 const spoilBox=(key,on)=>`<label class="check"><input type="checkbox" name="spoiler" data-draft="${key}" ${draft(key,on)?"checked":""}>有劇透</label>`;
 function writeGate(what){
   if(session.guest)return `<div class="card col"><span class="muted">登入後才能${what}</span><button class="primary" data-act="logout">改用 Google 登入</button></div>`;
@@ -905,7 +918,7 @@ function reviewTab(g){
   const gate=writeGate("評分"), mine=sc.reviews.find(r=>r.user_id===uid());
   const form=gate||(mine?"":reviewForm(g));
   const edit=r=>r.user_id===uid()&&!gate?`<button class="textbtn" data-act="editreview" data-id="${esc(g.jp_nsuid)}">編輯</button>`:"";
-  return form+(sc.reviews.map(r=>`<div class="card col"><div class="between"><span class="grow"><b>${who(r)}</b> ${r.bought?'<span class="tag zh">已購買</span>':""}</span><span class="muted">${day(r.updated_at)}</span></div>
+  return form+(sc.reviews.filter(notBlocked).map(r=>`<div class="card col"><div class="between"><span class="grow"><b>${who(r)}</b> ${r.bought?'<span class="tag zh">已購買</span>':""}</span><span class="muted">${day(r.updated_at)}</span></div>
     <div>${stars(r.stars)}</div>${bodyHtml("review",r)}${actions("review",r,edit(r))}</div>`).join("")||'<div class="card muted">還沒有人評價</div>');
 }
 function postForm(g,parent){
@@ -917,26 +930,27 @@ function postForm(g,parent){
 }
 function talkTab(g){
   const sc=social(g), wait=socialWait(g,sc); if(wait)return wait;
-  const gate=writeGate("留言"), tops=sc.posts.filter(p=>!p.parent);
+  const gate=writeGate("留言"), tops=sc.posts.filter(p=>!p.parent&&notBlocked(p));
   return (gate||postForm(g))+(tops.map(p=>{
-    const replies=sc.posts.filter(r=>r.parent===p.id).reverse();
+    const replies=sc.posts.filter(r=>r.parent===p.id&&notBlocked(r)).reverse();
     const line=x=>`<div class="between"><b class="grow">${who(x)}</b><span class="muted">${day(x.created_at)}</span></div>${bodyHtml("post",x)}`;
     return `<div class="card col">${line(p)}
       ${actions("post",p,gate?"":`<button class="textbtn" data-act="replyto" data-id="${p.id}">回覆</button>`)}
       ${replies.length?`<div class="replies">${replies.map(r=>`<div class="col">${line(r)}${actions("post",r)}</div>`).join("")}</div>`:""}
       ${!gate&&ui.reply===p.id?postForm(g,p.id):""}</div>`}).join("")||'<div class="card muted">還沒有留言，來問第一個問題吧</div>');
 }
-async function saveNickname(nickname){
+async function saveNickname(nickname,agree){
   nickname=nickname.trim();
   if(nickname.length<2||nickname.length>16)throw new Error("暱稱要 2～16 個字");
-  await api(data.profile?`profile?user_id=eq.${uid()}`:"profile",data.profile?"PATCH":"POST",{nickname});
-  data.profile={...data.profile,nickname};data.social?.clear();
+  const row={nickname,...(agree?{terms_at:new Date().toISOString()}:{})};
+  await api(data.profile?`profile?user_id=eq.${uid()}`:"profile",data.profile?"PATCH":"POST",row);
+  data.profile={...data.profile,...row};data.social?.clear();
 }
 const friendly=m=>/profile_nickname|23505[^]*nickname/.test(m)?"這個暱稱有人用了":/profile_nickname_check|23514[^]*profile/.test(m)?"暱稱要 2～16 個字，也不能用管理員、官方這類字"
-  :/row-level security/.test(m)?"你的發言功能已停用":/發言太快/.test(m)?"發言太快了，請等一分鐘":/只能回覆/.test(m)?"這則留言已經不在了":m;
+  :/不允許的字詞/.test(m)?"內容含有不允許的字詞或網址，請修改後再送出":/row-level security/.test(m)?"無法發言：你的發言功能可能已停用":/發言太快/.test(m)?"發言太快了，請等一分鐘":/只能回覆/.test(m)?"這則留言已經不在了":m;
 async function sendSocial(f,v){
   const g=findGame(f.dataset.id), kind=f.dataset.social; if(!g)return;
-  if(v.nickname!=null)await saveNickname(v.nickname);
+  if(v.nickname!=null||v.agree)await saveNickname(v.nickname??data.profile.nickname,v.agree);
   const body=(v.body||"").trim(), spoiler=!!v.spoiler, prefix=kind==="review"?`r:${g.jp_nsuid}:`:`p:${g.jp_nsuid}:${f.dataset.parent||0}:`;
   if(kind==="review"){
     const row={stars:+v.stars,body,spoiler,bought:!!v.bought}, mine=myReview(g)
@@ -1149,10 +1163,13 @@ document.addEventListener("click",async ev=>{
       try{await saveSettings()}catch(e){data.set.targets=before;throw e}
       closeModal();render();return toast("已取消目標價");
     } else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
-    else if(act==="report"){
-      if(!confirm("要檢舉這則內容嗎？"))return;
-      try{await api("report","POST",{kind:v,target:+id})}catch(e){if(!/23505/.test(e.message))throw e}
-      return toast("已收到檢舉");
+    else if(act==="report")return openReport(v,id,el.dataset.u);
+    else if(act==="block"){
+      if(!confirm("要封鎖這位使用者嗎？你將看不到對方的評價和留言，之後可以到「設定」解除。"))return;
+      await api("block","POST",{blocked:v});
+      data.blocks=await api("block?select=blocked,profile(nickname)");closeModal();toast("已封鎖");
+    }else if(act==="unblock"){
+      await api(`block?blocked=eq.${encodeURIComponent(v)}`,"DELETE");data.blocks=data.blocks.filter(b=>b.blocked!==v);toast("已解除封鎖");
     }else if(act==="delsocial"){
       if(!confirm(v==="post"?"要刪除這則留言嗎？底下的回覆也會一起刪除。":"要刪除你的評價嗎？"))return;
       await api(`${v==="post"?"post":"review"}?id=eq.${+id}`,"DELETE");data.social.clear();
@@ -1175,7 +1192,11 @@ document.addEventListener("submit",async ev=>{
   btn.disabled=true;
   try{
     if(f.dataset.social){await sendSocial(f,v);btn.disabled=false}
-    else if(f.id==="nickform"){await saveNickname(v.nickname);delete ui.draft.nickname;render();toast("暱稱已儲存")}
+    else if(f.id==="nickform"){await saveNickname(v.nickname,v.agree);delete ui.draft.nickname;render();toast("暱稱已儲存")}
+    else if(f.id==="report"){
+      try{await api("report","POST",{kind:f.dataset.kind,target:+f.dataset.id,reason:v.reason})}catch(e){if(!/23505/.test(e.message))throw e}
+      closeModal();toast("已收到檢舉");
+    }
     else if(f.id==="target"){
       const id=f.dataset.id, amount=v.amount===""?0:+v.amount, targets={...data.set.targets};
       if(amount>0)targets[id]={amount,currency:v.currency};else delete targets[id];

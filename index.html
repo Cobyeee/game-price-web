@@ -138,6 +138,7 @@ button.danger{color:var(--red);border-color:var(--red);background:none;margin-to
 .count.admin{background:var(--amber)}
 :root[data-theme="light"] .count.admin{color:#fff}
 .admincard{border:2px solid var(--amber)}.admincard b,.admintitle{color:var(--amber)}
+.meter{height:8px;border-radius:4px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;border-radius:4px}
 </style>
 </head>
 <body>
@@ -801,7 +802,7 @@ const views={
       <div class="row" style="flex-wrap:wrap">${btn("delete",r.kind,"刪除內容",r.target,"primary")}${btn("dismiss",r.kind,"忽略檢舉",r.target)}${r.banned?"":btn("ban",r.author,"停權此人")}</div></div>`).join("")||'<div class="card muted">目前沒有檢舉</div>'}
     <h2>停權名單</h2>${a.banned.map(u=>`<div class="card between"><span class="grow">${esc(u.nickname)}</span>${btn("unban",u.user_id,"解除停權")}</div>`).join("")||'<div class="card muted">沒有人被停權</div>'}
     <h2>不允許的字詞</h2><form id="wordform" class="card row"><input name="word" minlength="2" maxlength="30" placeholder="新增字詞（至少 2 個字）" aria-label="新增字詞" required><button style="flex:none">新增</button></form>
-    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`;
+    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+usageCard(a);
   },
   developer(name){
     if(!data.dev[name]){
@@ -901,10 +902,25 @@ function bodyHtml(kind,x){
 const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
   :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;
+/* Supabase 免費方案額度（2026/12 查詢） */
+const mb=n=>(n/1048576).toFixed(n<10485760?1:0)+" MB";
+function usageCard(a){
+  if(a.db_bytes==null)return "";
+  const bar=(label,used,max,text)=>{const p=Math.min(100,used/max*100);return `<div class="between"><span class="grow">${label}</span><span class="muted">${text}（${p<1?"不到 1":Math.round(p)}%）</span></div><div class="meter"><i style="width:${Math.max(1,p)}%;background:var(${p>=80?"--red":"--green"})"></i></div>`};
+  const ref=(BASE.match(/^https:\/\/([a-z0-9]+)\.supabase\.co$/)||[])[1];
+  return `<h2>Supabase 用量</h2><div class="card col">
+    ${bar("資料庫容量",a.db_bytes,524288000,`${mb(a.db_bytes)} / 500 MB`)}
+    ${bar("註冊人數",a.users,50000,`${a.users} 人 / 每月活躍 50,000`)}
+    <div class="muted">佔最多的資料表：${a.tables.map(t=>`${esc(t.name)} ${mb(t.bytes)}`).join("、")}</div>
+    <div class="muted">流量（每月 5 GB）這裡查不到，要到 Supabase 後台看。</div>
+    <a class="link" target="_blank" rel="noopener" href="https://supabase.com/dashboard${ref?"/project/"+ref:""}">開啟 Supabase 後台 ↗</a></div>`;
+}
 async function refreshAdmin(){
   if(!data?.isAdmin)return;
   const next=await api("rpc/admin_data","POST",{}).catch(()=>null);
-  if(next&&data&&JSON.stringify(next)!==JSON.stringify(data.adm)){data.adm=next;render()}
+  if(!next||!data)return;
+  const changed=JSON.stringify(next.reports)!==JSON.stringify(data.adm?.reports);
+  data.adm=next;if(changed)render();
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&session)refreshAdmin()});
 async function adminAct(op,arg,num){

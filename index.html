@@ -318,10 +318,12 @@ async function loadData(){
     fetch("https://open.er-api.com/v6/latest/TWD",{signal:AbortSignal.timeout?.(3000)}).then(r=>r.json()).then(j=>j.rates).catch(()=>old?.rates||null),
     api("catalog?select=*&low=is.true&hidden=is.false&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
   const profile=await loadProfile();
+  const isAdmin=uid()?await api("rpc/is_admin","POST",{}).then(x=>x===true).catch(()=>false):false;
+  const adm=isAdmin?await api("rpc/admin_data","POST",{}).catch(()=>null):null;
   const blocks=uid()?await api("block?select=blocked,profile(nickname)").catch(()=>old?.blocks||[]):[];
   data={games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
-        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,blocks,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
+        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,blocks,isAdmin,adm,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
   const pending=ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
@@ -771,7 +773,7 @@ const views={
   },
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
-    return `<h1>設定</h1>${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
+    return `<h1>設定</h1>${data.isAdmin?`<a class="card between" href="#/admin"><b>管理後台</b><span class="muted">${data.adm?.reports.length?`<b style="color:var(--red)">${data.adm.reports.length} 則待處理</b>`:"沒有待處理的檢舉"} ›</span></a>`:""}${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
     <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label>${agreeBox("set")}<button>儲存暱稱</button></form>`}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
@@ -782,6 +784,21 @@ const views={
     <h2>關於</h2><div class="card col">${[["about.html","關於我們與聯絡方式"],["terms.html","使用條款"],["privacy.html","隱私權聲明"],["delete-account.html","如何刪除帳號"]].map(([u,l])=>`<a class="link" href="${u}">${l} ›</a>`).join("")}</div>
     <div class="muted">本服務不是任天堂官方產品，與任天堂沒有合作或授權關係。遊戲名稱與圖片的權利屬於任天堂及各權利人。</div>
     <button class="danger" data-act="deleteaccount">${session.guest?"刪除這台裝置上的記錄":"刪除帳號"}</button>`;
+  },
+  admin(){
+    if(!data.isAdmin)return '<h1>管理後台</h1><div class="card muted">沒有權限</div>';
+    const a=data.adm, head='<button data-act="back" style="align-self:flex-start">‹ 返回</button><div class="between"><h1>管理後台</h1><button data-act="admreload">重新整理</button></div>';
+    if(!a)return head+'<div class="card muted">讀取失敗，請按重新整理</div>';
+    const btn=(op,arg,label,num="",cls="")=>`<button class="${cls}" data-act="adm" data-v="${op}" data-arg="${esc(arg)}" data-num="${num}">${label}</button>`;
+    return head+`<h2>被檢舉的內容（${a.reports.length}）</h2>${a.reports.map(r=>`<div class="card col">
+      <div class="between"><b class="grow">${esc(r.nickname)}${r.banned?' <span class="muted">（已停權）</span>':""}</b><span class="muted">${r.kind==="post"?"留言":"評價"} · ${day(r.latest)}</span></div>
+      <p class="said">${esc(r.body)||'<span class="muted">（只有星星，沒有文字）</span>'}</p>
+      <div class="muted">檢舉 ${r.times} 次：${esc(r.reasons||"未填原因")}</div>
+      ${findGame(r.game)?`<a class="link" href="#/game/${esc(r.game)}">看是哪款遊戲 ›</a>`:""}
+      <div class="row" style="flex-wrap:wrap">${btn("delete",r.kind,"刪除內容",r.target,"primary")}${btn("dismiss",r.kind,"忽略檢舉",r.target)}${r.banned?"":btn("ban",r.author,"停權此人")}</div></div>`).join("")||'<div class="card muted">目前沒有檢舉</div>'}
+    <h2>停權名單</h2>${a.banned.map(u=>`<div class="card between"><span class="grow">${esc(u.nickname)}</span>${btn("unban",u.user_id,"解除停權")}</div>`).join("")||'<div class="card muted">沒有人被停權</div>'}
+    <h2>不允許的字詞</h2><form id="wordform" class="card row"><input name="word" minlength="2" maxlength="30" placeholder="新增字詞（至少 2 個字）" aria-label="新增字詞" required><button style="flex:none">新增</button></form>
+    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`;
   },
   developer(name){
     if(!data.dev[name]){
@@ -881,6 +898,10 @@ function bodyHtml(kind,x){
 const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
   :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;
+async function adminAct(op,arg,num){
+  await api("rpc/admin_act","POST",{op,arg,num:num?+num:null});
+  data.adm=await api("rpc/admin_data","POST",{});
+}
 const REASONS=["人身攻擊或仇恨言論","色情或暴力內容","廣告或詐騙","劇透沒有標示","這位使用者一再違規","其他"];
 const notBlocked=x=>!data.blocks?.some(b=>b.blocked===x.user_id);
 function openReport(kind,id,user){
@@ -1171,6 +1192,12 @@ document.addEventListener("click",async ev=>{
       try{await saveSettings()}catch(e){data.set.targets=before;throw e}
       closeModal();render();return toast("已取消目標價");
     } else if(act==="spoil")ui.spoil.add(v); else if(act==="replyto")ui.reply=ui.reply===+id?null:+id; else if(act==="retrysocial")data.social.clear();
+    else if(act==="admreload"){data.adm=await api("rpc/admin_data","POST",{});toast("已更新")}
+    else if(act==="adm"){
+      const ask={delete:"要刪除這則內容嗎？無法復原。",ban:"要停權這位使用者嗎？對方將不能再評價和留言。"}[v];
+      if(ask&&!confirm(ask))return;
+      await adminAct(v,el.dataset.arg,el.dataset.num);data.social.clear();
+    }
     else if(act==="report")return openReport(v,id,el.dataset.u);
     else if(act==="block"){
       if(!confirm("要封鎖這位使用者嗎？你將看不到對方的評價和留言，之後可以到「設定」解除。"))return;
@@ -1201,6 +1228,7 @@ document.addEventListener("submit",async ev=>{
   try{
     if(f.dataset.social){await sendSocial(f,v);btn.disabled=false}
     else if(f.id==="nickform"){await saveNickname(v.nickname,v.agree);delete ui.draft.nickname;render();toast("暱稱已儲存")}
+    else if(f.id==="wordform"){await adminAct("addword",v.word.trim());render();toast("已新增")}
     else if(f.id==="report"){
       try{await api("report","POST",{kind:f.dataset.kind,target:+f.dataset.id,reason:v.reason})}catch(e){if(!/23505/.test(e.message))throw e}
       closeModal();toast("已收到檢舉");

@@ -439,10 +439,10 @@ const list=(games,empty)=>games.length?games.map(g=>gameRow(g)).join(""):`<div c
 /* ---------- 史低清單 ---------- */
 const LOW_SORTS=[["rec","推薦（熱門優先）"],["new","最新上市"],["off","折扣最大"],["cheap","價格最低"]];
 function loadDeals(){ // 全部史低遊戲的精簡資料，畫面先出來再補
-  if(data.dealsAsked)return; data.dealsAsked=true; const store=data;
+  if(data.dealsAsked)return; data.dealsAsked=true; data.dealsState="loading"; const store=data;
   all("catalog?select=nsuid,pair,region,ns2,release,deal,l:info->languages,lh:info->languages_hk&low=is.true&hidden=is.false&deal=not.is.null&order=release.desc.nullslast,nsuid")
-    .then(rows=>{if(store!==data)return;data.deals=rows;data.lowTop=lowEntries("rec").slice(0,3).map(e=>e.id);saveCache();render()})
-    .catch(e=>console.warn(e));
+    .then(rows=>{if(store!==data)return;data.dealsState=rows.length?"":"empty";data.deals=rows;data.lowTop=lowEntries("rec").slice(0,3).map(e=>e.id);saveCache();render()})
+    .catch(e=>{if(store!==data)return;data.dealsState=e.message;render()});
 }
 function dealOf(deal){ // 和 offers() 同一套史低定義
   const list=data.set.countries.filter(c=>deal[c]).map(c=>{let [now,low,regular,end,on]=deal[c];
@@ -619,8 +619,10 @@ const hotTabs=()=>`<div class="tabs sub">${[["switch2","Switch 2"],["switch","Sw
 const hotName=x=>x.title_zh||x.title;
 const hotPrice=x=>x.price_jpy?shown(Number(String(x.price_jpy).replace(/,/g,"")),"JPY"):"";
 const jpName=()=>data.popular?.source==="EU"?"歐洲":"日本";
-const hotList=(k=ui.hot)=>(ui.from==="hk"?data.popular?.hk:data.popular)?.[k]||[];
-const regionTabs=()=>`<div class="tabs">${[["hk","香港熱門"],["jp",jpName()+"熱門"]].map(([k,l])=>`<button class="${ui.from===k?"on":""}" data-act="from" data-v="${k}">${l}</button>`).join("")}</div>`;
+const hasHK=()=>!!(data.popular?.hk?.switch2?.length||data.popular?.hk?.switch?.length);
+const hotFrom=()=>hasHK()?ui.from:"jp"; // 香港排行抓不到時整個隱藏，資料回來會自動出現
+const hotList=(k=ui.hot)=>(hotFrom()==="hk"?data.popular?.hk:data.popular)?.[k]||[];
+const regionTabs=()=>!hasHK()?`<div class="muted">${jpName()} eShop 下載排行</div>`:`<div class="tabs">${[["hk","香港熱門"],["jp",jpName()+"熱門"]].map(([k,l])=>`<button class="${ui.from===k?"on":""}" data-act="from" data-v="${k}">${l}</button>`).join("")}</div>`;
 /* 兩個平台的清單並排放（另一個藏在畫面外），滑動時才能一起移動 */
 function hotPane(n){
   const other=ui.hot==="switch2"?"switch":"switch2";
@@ -633,7 +635,7 @@ const HOT_EMPTY='<div class="card muted">還沒有資料，等下一次每日更
 const REL={new:"台灣新上架",upcoming:"台灣即將發售"};
 const priceHtml=(regular,sale,cur)=>regular==null?"":sale!=null?`<span class="price sale">${shown(sale,cur)}</span><span class="old">${shown(regular,cur)}</span>`:`<span class="price">${shown(regular,cur)}</span>`;
 function hotRow(x,ns2=ui.hot==="switch2"){
-  const g=findGame(x.nsuid)||fallbackGame(x.nsuid,ui.from==="hk"?{HK:x.nsuid,TW:x.nsuid}:{JP:x.nsuid},hotName(x),{cover:x.image,ns2});
+  const g=findGame(x.nsuid)||fallbackGame(x.nsuid,hotFrom()==="hk"?{HK:x.nsuid,TW:x.nsuid}:{JP:x.nsuid},hotName(x),{cover:x.image,ns2});
   const p=hotPrice(x);
   return gameRow(g,{price:p?`<span class="price">${p}</span>`:"",sub:`熱門第 ${x.rank} 名`});
 }
@@ -738,7 +740,8 @@ const views={
     const f=lowEntries(ui.lsort).filter(e=>passes("lows",e.g));
     return `<h1>史低遊戲 ${infoBtn("low")}</h1>${filterBar("lows")}
     <label>排序<select data-ui="lsort">${LOW_SORTS.map(([v,l])=>`<option value="${v}" ${v===ui.lsort?"selected":""}>${l}</option>`).join("")}</select></label>
-    <div class="muted">共 ${f.length} 款</div>
+    <div class="muted">${data.dealsState==="loading"?"完整清單讀取中，請稍候…":`共 ${f.length} 款`}</div>
+    ${!data.dealsState||data.dealsState==="loading"?"":`<div class="card muted">${data.dealsState==="empty"?"完整清單還沒準備好，目前只顯示部分遊戲":"完整清單讀取失敗，目前只顯示部分遊戲："+esc(data.dealsState)}</div>`}
     ${lowCards(f.slice(0,ui.lowN))||`<div class="card muted">${filtering("lows")?"沒有符合篩選的遊戲":"目前沒有史低遊戲"}</div>`}
     ${f.length>ui.lowN?'<button data-act="lowmore">載入更多</button>':""}`},
   popular(){
@@ -1082,7 +1085,7 @@ const INFO={
   low:["什麼是「史低」？",["把你勾選的國家價格都換算成顯示幣別（用目前匯率）一起比較，現在的特價是本 App 記錄裡最低的，才標示「史低」。","記錄從本 App 開始收集價格算起，不代表遊戲上市以來的歷史最低價。","開始記錄時就已經在特價的遊戲，也會先標示史低；之後價格記錄越多，判斷越準。"]],
   nso:["NSO 會員價格",["固定價格表（2026/12/30 查詢），訂閱前請以官網為準。",NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]}官網 ↗</a>`).join("、")]],
   new:["台灣新上架",["台灣 eShop 近一週新上架的軟體，每天更新一次。"]],
-  hot:["熱門遊戲的資料來源",["香港熱門：香港任天堂網頁的下載排行（只列遊戲本體）。","日本熱門：日本 eShop 下載排行。","台灣熱門：因技術問題，目前尚無法抓取。"]]};
+  hot:["熱門遊戲的資料來源",["日本熱門：日本 eShop 下載排行。","香港、台灣熱門：因技術問題，目前尚無法抓取。"]]};
 const infoBtn=key=>`<button class="info" data-act="info" data-v="${key}" aria-label="${INFO[key][0]}">?</button>`;
 function openInfo(key){
   const [head,lines]=INFO[key], m=$("#modal");ui.buyId=null;

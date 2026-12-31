@@ -135,6 +135,9 @@ button.danger{color:var(--red);border-color:var(--red);background:none;margin-to
 #doc .sheet{max-height:85vh;max-height:85dvh;display:flex;flex-direction:column;gap:12px;padding-bottom:0}
 #doc .body{overflow-y:auto;overscroll-behavior:contain;line-height:1.75;padding-bottom:28px}
 #doc .body h2{font-size:16px;margin:20px 0 0}#doc .body p,#doc .body ul,#doc .body ol{margin:8px 0 0}
+.count.admin{background:var(--amber)}
+:root[data-theme="light"] .count.admin{color:#fff}
+.admincard{border:2px solid var(--amber)}.admincard b,.admintitle{color:var(--amber)}
 </style>
 </head>
 <body>
@@ -773,7 +776,7 @@ const views={
   },
   settings(){
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
-    return `<h1>設定</h1>${data.isAdmin?`<a class="card between" href="#/admin"><b>管理後台</b><span class="muted">${data.adm?.reports.length?`<b style="color:var(--red)">${data.adm.reports.length} 則待處理</b>`:"沒有待處理的檢舉"} ›</span></a>`:""}${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
+    return `<h1>設定</h1>${data.isAdmin?`<a class="card between admincard" href="#/admin"><b>🛠 管理後台</b><span class="muted">${data.adm?.reports.length?`<b>${data.adm.reports.length} 則待處理</b>`:"沒有待處理的檢舉"} ›</span></a>`:""}${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
     <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label>${agreeBox("set")}<button>儲存暱稱</button></form>`}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
@@ -787,7 +790,7 @@ const views={
   },
   admin(){
     if(!data.isAdmin)return '<h1>管理後台</h1><div class="card muted">沒有權限</div>';
-    const a=data.adm, head='<button data-act="back" style="align-self:flex-start">‹ 返回</button><div class="between"><h1>管理後台</h1><button data-act="admreload">重新整理</button></div>';
+    const a=data.adm, head='<button data-act="back" style="align-self:flex-start">‹ 返回</button><div class="between"><h1 class="admintitle">🛠 管理後台</h1><button data-act="admreload">重新整理</button></div>';
     if(!a)return head+'<div class="card muted">讀取失敗，請按重新整理</div>';
     const btn=(op,arg,label,num="",cls="")=>`<button class="${cls}" data-act="adm" data-v="${op}" data-arg="${esc(arg)}" data-num="${num}">${label}</button>`;
     return head+`<h2>被檢舉的內容（${a.reports.length}）</h2>${a.reports.map(r=>`<div class="card col">
@@ -898,6 +901,12 @@ function bodyHtml(kind,x){
 const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
   :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;
+async function refreshAdmin(){
+  if(!data?.isAdmin)return;
+  const next=await api("rpc/admin_data","POST",{}).catch(()=>null);
+  if(next&&data&&JSON.stringify(next)!==JSON.stringify(data.adm)){data.adm=next;render()}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&session)refreshAdmin()});
 async function adminAct(op,arg,num){
   await api("rpc/admin_act","POST",{op,arg,num:num?+num:null});
   data.adm=await api("rpc/admin_data","POST",{});
@@ -1156,7 +1165,7 @@ function render(){
   app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg),sub);
   nav.hidden=false;
   const sales=favSales().length;
-  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款特價中">${sales}</i>`:""}</a>`).join("");
+  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款特價中">${sales}</i>`:""}${k==="settings"&&data.isAdmin&&data.adm?.reports.length?`<i class="count admin" aria-label="${data.adm.reports.length} 則檢舉待處理">${data.adm.reports.length}</i>`:""}</a>`).join("");
 }
 async function start(){
   if(!BASE)return render();
@@ -1275,7 +1284,7 @@ document.addEventListener("input",ev=>{
 document.addEventListener("compositionend",ev=>{if(ev.target.id==="search")ev.target.dispatchEvent(new Event("input",{bubbles:true}))});
 addEventListener("hashchange",render);
 document.querySelector("nav").addEventListener("click",ev=>{const a=ev.target.closest("a");if(!a)return;
-  ui.filter={};ui.panel=null;ui.relN=30;ui.lowN=30;if(a.getAttribute("href")===location.hash)render()});
+  ui.q={};ui.filter={};ui.panel=null;ui.relN=30;ui.lowN=30;if(a.getAttribute("href")===location.hash)render();refreshAdmin()});
 /* 熱門遊戲：清單跟著手指移動，放開後滑出、換另一個平台滑入 */
 const still=()=>matchMedia("(prefers-reduced-motion:reduce)").matches;
 let sliding=false;

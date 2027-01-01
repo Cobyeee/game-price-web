@@ -41,7 +41,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute
 .grow{flex:1;min-width:0}
 .cover{position:relative;flex:none;width:112px;height:63px}
 .cover>img.art,.ph{width:100%;height:100%;object-fit:contain;border-radius:12px;background:var(--field);display:block}
-.ns2{position:absolute;top:3px;right:3px;padding:2px 5px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.02em}
+.ns2{position:absolute;top:3px;right:3px;padding:2px 5px;border-radius:6px;background:rgba(230,0,18,.78);color:#fff;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.02em}
 .grow .row{flex-wrap:wrap;gap:0 8px}.old{white-space:nowrap}
 .price{white-space:nowrap;font-size:19px;font-weight:700;color:var(--green)}.sale,.price.sale{color:var(--red)}
 .old{text-decoration:line-through;color:var(--muted);font-size:12px}
@@ -139,7 +139,8 @@ button.danger{color:var(--red);border-color:var(--red);background:none;margin-to
 :root[data-theme="light"] .count.admin{color:#fff}
 .admincard{border:2px solid var(--amber)}.admincard b,.admintitle{color:var(--amber)}
 .meter{height:8px;border-radius:4px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;border-radius:4px}
-button.textbtn.like.on{color:var(--red)}.likes{align-self:center}
+button.textbtn.like{font-size:20px;line-height:1;min-width:28px}button.textbtn.like.on{color:#E60012}.likes{align-self:center;margin-right:auto}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.duo a{display:flex;flex-direction:column;align-items:center;gap:8px;text-decoration:none;color:var(--text);font-weight:700}.duo svg{width:28px;height:28px;color:var(--blue)}
 </style>
 </head>
 <body>
@@ -805,7 +806,8 @@ const views={
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
     return `<h1>設定</h1>${data.isAdmin?`<a class="card between admincard" href="#/admin"><b>🛠 管理後台</b><span class="muted">${pending()?`<b>${pending()} 則待處理</b>`:"沒有待處理的項目"} ›</span></a>`:""}${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
     <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label>${agreeBox("set")}<button>儲存暱稱</button></form>`}
-    ${uid()?`<h2>我的記錄</h2><div class="card col"><a class="link" href="#/mine/review">查看我的評分 ›</a><a class="link" href="#/mine/talk">查看我的討論 ›</a></div>`:""}
+    ${uid()?`<h2>我的記錄</h2><div class="duo"><a class="card" href="#/mine/review">${icon('<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>')}<span>我的評分</span></a><a class="card" href="#/mine/talk">${icon('<path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.8-.8L3 21l1.9-5A8.4 8.4 0 1 1 21 11.5z"/>')}<span>我的討論</span></a></div>`:""}
+    <h2>系統設定</h2>
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
@@ -960,7 +962,7 @@ function bodyHtml(kind,x){
   if(!x.body)return "";
   return x.spoiler&&!ui.spoil.has(kind+x.id)?`<button class="spoil" data-act="spoil" data-v="${kind}${x.id}">含劇透，點一下顯示</button>`:`<p class="said">${esc(x.body)}</p>`;
 }
-const likeButton=(kind,x)=>`${session.guest?"":`<button class="textbtn like ${x.liked?"on":""}" data-act="like" data-v="${kind}" data-id="${x.id}" aria-pressed="${!!x.liked}">${x.liked?"♥ 已讚":"♡ 讚"}</button>`}${x.likes?`<small class="muted likes">${x.likes} 個讚</small>`:""}`;
+const likeButton=(kind,x)=>`${x.likes?`<small class="muted likes">${x.likes} 個讚</small>`:""}${session.guest?"":`<button class="textbtn like ${x.liked?"on":""}" data-act="like" data-v="${kind}" data-id="${x.id}" aria-label="讚" aria-pressed="${!!x.liked}">${x.liked?"♥":"♡"}</button>`}`;
 const actions=(kind,x,extra="")=>`<div class="acts">${likeButton(kind,x)}${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
   :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;

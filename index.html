@@ -579,7 +579,7 @@ function releaseDay(g){
   return m?`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`:null;
 }
 const isUpcoming=g=>{const d=releaseDay(g);return !!d&&d>dayKey(new Date())};
-const justReleased=g=>{const d=releaseDay(g);if(!d)return false;const since=new Date();since.setDate(since.getDate()-6);return d<=dayKey(new Date())&&d>=dayKey(since)};
+const justReleased=g=>{const d=releaseDay(g);if(!d)return false;const since=new Date();since.setDate(since.getDate()-14);return d<=dayKey(new Date())&&d>=dayKey(since)};
 const newReleases=()=>myGames(data.fav).filter(justReleased);
 function releaseBanner(){
   const games=newReleases(); if(!games.length)return "";
@@ -684,7 +684,7 @@ function relRow(x){
   const g=findGame(id)||fallbackGame(id,x.nsuid?{TW:x.nsuid,HK:x.nsuid}:{},x.title,{cover:x.image,ns2:x.ns2,publisher:x.publisher,release_date:x.date});
   return gameRow(g,{price:(x.price!=null?flag("TW"):"")+priceHtml(x.price,x.sale,x.currency),sub:esc(x.date.replace(/-/g,"/"))});
 }
-const EMPTY={new:"最近一週沒有新上架的遊戲",upcoming:"還沒有資料，等下一次每日更新"};
+const EMPTY={new:"最近兩週沒有新上架的遊戲",upcoming:"還沒有資料，等下一次每日更新"};
 const relItems=key=>{ // 依清單頁選的平台篩選
   const all=data.releases?.[key]||[], ns=filterOf(key).ns||[];
   return ns.length===1?all.filter(x=>!!x.ns2===(ns[0]==="2")):all;
@@ -697,7 +697,7 @@ function relList(key,n,filtered){ // 首頁不套用篩選
   return items.map(relRow).join("")||`<div class="card muted">${data.releases?.[key]?.length?"沒有這個平台的遊戲":EMPTY[key]}</div>`;
 }
 const relBlock=key=>`<div class="between sec"><h2>${REL[key]} ${key==="new"?infoBtn("new"):""}</h2><a class="muted" href="#/${key}">查看更多 ›</a></div>${relList(key,3)}`;
-const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]} ${key==="new"?infoBtn("new"):""}</h1><div class="muted">台灣任天堂發售時間表 · ${key==="new"?"最近 7 天 · ":""}共 ${relItems(key).length} 筆</div>${platformChips(key)}${relList(key,ui.relN,true)}${relItems(key).length>ui.relN?'<button data-act="relmore">顯示更多</button>':""}`;
+const relPage=key=>`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${REL[key]} ${key==="new"?infoBtn("new"):""}</h1><div class="muted">台灣任天堂發售時間表 · ${key==="new"?"近兩週 · ":""}共 ${relItems(key).length} 筆</div>${platformChips(key)}${relList(key,ui.relN,true)}${relItems(key).length>ui.relN?'<button data-act="relmore">顯示更多</button>':""}`;
 
 /* ---------- 搜尋 ---------- */
 const norm=t=>String(t??"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
@@ -1183,7 +1183,7 @@ let lastRoute="";
 const INFO={
   low:["什麼是「史低」？",["把你勾選的國家價格都換算成顯示幣別（用目前匯率）一起比較，現在的特價是本 App 記錄裡最低的，才標示「史低」。","記錄從本 App 開始收集價格算起，不代表遊戲上市以來的歷史最低價。","開始記錄時就已經在特價的遊戲，也會先標示史低；之後價格記錄越多，判斷越準。"]],
   nso:["NSO 會員價格",["固定價格表（2026/12/30 查詢），訂閱前請以官網為準。",NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]}官網 ↗</a>`).join("、")]],
-  new:["台灣新上架",["台灣 eShop 近一週新上架的軟體，每天更新一次。"]],
+  new:["台灣新上架",["台灣 eShop 近兩週新上架的軟體，每天更新一次。"]],
   hot:["熱門遊戲的資料來源",["日本熱門：日本 eShop 下載排行。","香港、台灣熱門：因技術問題，目前尚無法抓取。"]]};
 const infoBtn=key=>`<button class="info" data-act="info" data-v="${key}" aria-label="${INFO[key][0]}">?</button>`;
 function openInfo(key){

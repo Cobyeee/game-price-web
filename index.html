@@ -938,7 +938,7 @@ function actionsCard(a){
   return `<h2>每日抓價格（GitHub）</h2><div class="card col">
     <div class="between"><span class="grow">本月執行時間（估算）</span><span class="muted">${m} / 2000 分鐘</span></div><div class="meter"><i style="width:${Math.max(1,p)}%;background:var(${p>=80?"--red":"--green"})"></i></div>
     <div class="muted">${r?`上次執行 ${when(r.started_at)}，${r.minutes} 分鐘，${r.ok?"成功":`<b style="color:var(--red)">失敗</b>`}`:"下一次自動更新後開始記錄"}</div>
-    <a class="link" target="_blank" rel="noopener" href="https://github.com/settings/billing">到 GitHub 看實際用量 ↗</a></div>`;
+    <a class="link" target="_blank" rel="noopener" href="https://github.com/login?return_to=%2Fsettings%2Fbilling">到 GitHub 看實際用量 ↗</a></div>`;
 }
 /* Supabase 免費方案額度（2026/12 查詢） */
 const mb=n=>(n/1048576).toFixed(n<10485760?1:0)+" MB";

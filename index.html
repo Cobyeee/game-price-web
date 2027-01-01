@@ -242,7 +242,7 @@ async function all(path){ // 分頁讀取，避免超過單次上限
   let out=[];
   for(let from=0;;from+=1000){const p=await api(`${path}&limit=1000&offset=${from}`);out=out.concat(p);if(p.length<1000)return out}
 }
-function logout(){ui.draft={};session=null;data=null;save("session",null);save("cache",null);render();checkGoogle()}
+function logout(){ui.draft={};session=null;data=null;save("session",null);save("cache",null);save("deals",null);render();checkGoogle()}
 
 /* ---------- Google 登入 ---------- */
 let googleOn=false, googleNote="", loginError="";
@@ -310,34 +310,34 @@ function mountGoogle(){
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
 function saveCache(){
   save("cache",{email:session.email,games:data.games,prices:data.prices,popular:data.popular,releases:data.releases,
-    fav:[...data.fav],bought:data.bought,profile:data.profile,blocks:data.blocks,lowTop:data.lowTop,set:data.set,rates:data.rates,extra:[...data.extra],priced:[...data.priced],lowIds:data.lowIds});
+    fav:[...data.fav],bought:data.bought,profile:data.profile,blocks:data.blocks,lowTop:data.lowTop,set:data.set,rates:data.rates,extra:[...data.extra].filter(([id])=>!data.fresh||!data.stale.has(id)),priced:[...data.priced],lowIds:data.lowIds,isAdmin:data.isAdmin});
 }
 function readCache(){
   const c=load("cache"); if(!c||c.email!==session.email)return null;
-  try{return {...c,fav:new Set(c.fav),extra:new Map(c.extra),priced:new Set(c.priced),asked:new Set(),dev:{}}}catch(e){return null}
+  try{return {...c,deals:load("deals")||undefined,fav:new Set(c.fav),extra:new Map(c.extra),priced:new Set(c.priced),asked:new Set(),dev:{}}}catch(e){return null}
 }
 
 async function loadData(){
   const old=data;
-  const [games,popular,fav,bought,settings,rates,low]=await Promise.all([
+  const admin=uid()?api("rpc/is_admin","POST",{}).then(x=>x===true).catch(()=>false):Promise.resolve(false);
+  const [games,popular,fav,bought,settings,rates,low,profile,isAdmin,adm,blocks]=await Promise.all([
     all("game?select=*&order=name"),api("popular?select=*"),
     api("favorite?select=jp_nsuid"),all("purchase?select=*&order=bought_on.desc,id.desc"),api("settings?select=data"),
     fetch("https://open.er-api.com/v6/latest/TWD",{signal:AbortSignal.timeout?.(3000)}).then(r=>r.json()).then(j=>j.rates).catch(()=>old?.rates||null),
-    api("catalog?select=*&low=is.true&hidden=is.false&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[])]);
-  const profile=await loadProfile();
-  const isAdmin=uid()?await api("rpc/is_admin","POST",{}).then(x=>x===true).catch(()=>false):false;
-  const adm=isAdmin?await api("rpc/admin_data","POST",{}).catch(()=>null):null;
-  const blocks=uid()?await api("block?select=blocked,profile(nickname)").catch(()=>old?.blocks||[]):[];
+    api("catalog?select=*&low=is.true&hidden=is.false&order=release.desc.nullslast,nsuid&limit=50").catch(()=>[]),
+    loadProfile(),admin,
+    admin.then(x=>x?api("rpc/admin_data","POST",{}).catch(()=>null):null),
+    uid()?api("block?select=blocked,profile(nickname)").catch(()=>old?.blocks||[]):[]]);
   data={games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
-        extra:new Map(),asked:new Set(),priced:new Set(),dev:{},profile,blocks,isAdmin,adm,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
+        extra:new Map(old?.extra),stale:new Set(old?.extra?.keys()),asked:new Set(),priced:new Set(),dev:{},profile,blocks,isAdmin,adm,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
   applyTheme(data.set.theme);
   low.forEach(addCatalog);data.lowIds=low.map(x=>x.nsuid);
   const pending=ensure([...games.map(g=>g.jp_nsuid),...data.fav,...bought.map(b=>b.jp_nsuid),...data.lowIds,
     ...[data.popular?.hk?.switch2,data.popular?.hk?.switch,data.popular?.switch2,data.popular?.switch,data.releases?.new,data.releases?.upcoming]
       .flatMap(l=>(l||[]).slice(0,3)).map(x=>x.nsuid)]);
   if(!old){data.loading=true;render()} // 第一次打開：先出現畫面，價格隨後補上
-  await pending;data.loading=false;
+  await pending;data.loading=false;data.fresh=true;
   for(const id of [...data.fav]){ // 配對後遊戲改用日版編號，舊的喜愛記錄跟著換
     const now=findGame(id)?.jp_nsuid; if(!now||now===id)continue;
     try{
@@ -360,8 +360,8 @@ function addCatalog(x){
   const jp=x.region==="JP";
   const g={jp_nsuid:x.nsuid,name:x.title,nsuid:jp?{JP:x.nsuid,...(x.pair?{TW:x.pair,HK:x.pair}:{})}:{TW:x.nsuid,HK:x.nsuid},
     info:{...x.info,cover:x.image,ns2:x.ns2,publisher:x.maker,release_date:x.release,...(x.pair?{}:{[jp?"name_ja":"name_zh"]:x.title})}};
-  data.extra.set(x.nsuid,g);
-  if(x.pair)data.extra.set(x.pair,g);
+  data.extra.set(x.nsuid,g);data.stale?.delete(x.nsuid);
+  if(x.pair){data.extra.set(x.pair,g);data.stale?.delete(x.pair)}
 }
 function fallbackGame(id,nsuid,name,info){ // 目錄裡還沒有的熱門／新遊戲，也要能點進去
   if(!data.extra.has(id))data.extra.set(id,{jp_nsuid:id,name,nsuid,info});
@@ -370,7 +370,7 @@ function fallbackGame(id,nsuid,name,info){ // 目錄裡還沒有的熱門／新�
 const chunks=a=>Array.from({length:Math.ceil(a.length/80)},(_,i)=>a.slice(i*80,i*80+80));
 async function ensure(ids){ // 把需要的遊戲資料與價格記錄抓回來
   ids=[...new Set(ids.filter(x=>/^\w+$/.test(x||"")))];
-  const unknown=ids.filter(id=>!data.asked.has(id)&&!tracked(id)&&!data.extra.has(id));
+  const unknown=ids.filter(id=>!data.asked.has(id)&&!tracked(id)&&(!data.extra.has(id)||data.stale?.has(id)));
   const store=data; // 同時發出多個查詢，比一個接一個快
   await Promise.all(chunks(unknown).map(async part=>{
     const [own,paired]=await Promise.all(["nsuid","pair"].map(k=>api(`catalog?select=*&${k}=in.(${part})`).catch(()=>[])));
@@ -471,10 +471,10 @@ const list=(games,empty)=>games.length?games.map(g=>gameRow(g)).join(""):`<div c
 /* ---------- 史低清單 ---------- */
 const LOW_SORTS=[["rec","推薦（熱門優先）"],["new","最新上市"],["off","折扣最大"],["cheap","價格最低"]];
 function loadDeals(){ // 全部史低遊戲的精簡資料，畫面先出來再補
-  if(data.dealsAsked)return; data.dealsAsked=true; data.dealsState="loading"; const store=data;
+  if(data.dealsAsked)return; data.dealsAsked=true; data.dealsState=data.deals?.length?"":"loading"; const store=data; // 有上次的清單就先顯示，背景更新
   all("catalog?select=nsuid,pair,region,ns2,release,deal,l:info->languages,lh:info->languages_hk&low=is.true&hidden=is.false&deal=not.is.null&order=release.desc.nullslast,nsuid")
-    .then(rows=>{if(store!==data)return;data.dealsState=rows.length?"":"empty";data.deals=rows;data.lowTop=lowEntries("rec").slice(0,3).map(e=>e.id);saveCache();render()})
-    .catch(e=>{if(store!==data)return;data.dealsState=e.message;render()});
+    .then(rows=>{if(store!==data)return;data.dealsState=rows.length?"":"empty";data.deals=rows;data.lowTop=lowEntries("rec").slice(0,3).map(e=>e.id);save("deals",rows);saveCache();render()})
+    .catch(e=>{if(store!==data||data.deals?.length)return;data.dealsState=e.message;render()});
 }
 function dealOf(deal){ // 和 offers() 同一套史低定義
   const list=data.set.countries.filter(c=>deal[c]).map(c=>{let [now,low,regular,end,on]=deal[c];

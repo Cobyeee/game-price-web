@@ -831,7 +831,7 @@ const views={
       <div class="row" style="flex-wrap:wrap">${btn("delete",r.kind,"刪除內容",r.target,"primary")}${btn("dismiss",r.kind,"忽略檢舉",r.target)}${r.banned?"":btn("ban",r.author,"停權此人")}</div></div>`).join("")||'<div class="card muted">目前沒有檢舉</div>'}
     <h2>停權名單</h2>${a.banned.map(u=>`<div class="card between"><span class="grow">${esc(u.nickname)}</span>${btn("unban",u.user_id,"解除停權")}</div>`).join("")||'<div class="card muted">沒有人被停權</div>'}
     <h2>不允許的字詞</h2><form id="wordform" class="card row"><input name="word" minlength="2" maxlength="30" placeholder="新增字詞（至少 2 個字）" aria-label="新增字詞" required><button style="flex:none">新增</button></form>
-    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+usageCard(a);
+    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+actionsCard(a)+usageCard(a);
   },
   developer(name){
     if(!data.dev[name]){
@@ -931,6 +931,15 @@ function bodyHtml(kind,x){
 const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
   :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;
+/* GitHub Actions：私人儲存庫每月 2,000 分鐘 */
+function actionsCard(a){
+  if(a.month_minutes==null)return "";
+  const m=a.month_minutes,p=Math.min(100,m/20),r=a.last_run;
+  return `<h2>每日抓價格（GitHub）</h2><div class="card col">
+    <div class="between"><span class="grow">本月執行時間（估算）</span><span class="muted">${m} / 2000 分鐘</span></div><div class="meter"><i style="width:${Math.max(1,p)}%;background:var(${p>=80?"--red":"--green"})"></i></div>
+    <div class="muted">${r?`上次執行 ${when(r.started_at)}，${r.minutes} 分鐘，${r.ok?"成功":`<b style="color:var(--red)">失敗</b>`}`:"下一次自動更新後開始記錄"}</div>
+    <a class="link" target="_blank" rel="noopener" href="https://github.com/settings/billing">到 GitHub 看實際用量 ↗</a></div>`;
+}
 /* Supabase 免費方案額度（2026/12 查詢） */
 const mb=n=>(n/1048576).toFixed(n<10485760?1:0)+" MB";
 function usageCard(a){

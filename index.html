@@ -41,7 +41,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute
 .grow{flex:1;min-width:0}
 .cover{position:relative;flex:none;width:112px;height:63px}
 .cover>img.art,.ph{width:100%;height:100%;object-fit:contain;border-radius:12px;background:var(--field);display:block}
-.ns2{position:absolute;top:3px;right:3px;width:26px;padding:3px;border-radius:7px;background:rgba(255,255,255,.38);box-shadow:0 1px 3px rgba(0,0,0,.25)}.ns2{filter:drop-shadow(0 0 1px #fff)}
+.ns2{position:absolute;top:3px;right:3px;padding:2px 5px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font-size:10px;font-weight:800;line-height:1.3;letter-spacing:.02em}
 .grow .row{flex-wrap:wrap;gap:0 8px}.old{white-space:nowrap}
 .price{white-space:nowrap;font-size:19px;font-weight:700;color:var(--green)}.sale,.price.sale{color:var(--red)}
 .old{text-decoration:line-through;color:var(--muted);font-size:12px}
@@ -139,6 +139,7 @@ button.danger{color:var(--red);border-color:var(--red);background:none;margin-to
 :root[data-theme="light"] .count.admin{color:#fff}
 .admincard{border:2px solid var(--amber)}.admincard b,.admintitle{color:var(--amber)}
 .meter{height:8px;border-radius:4px;background:var(--field);overflow:hidden}.meter i{display:block;height:100%;border-radius:4px}
+button.textbtn.like.on{color:var(--red)}.likes{align-self:center}
 </style>
 </head>
 <body>
@@ -231,7 +232,7 @@ async function api(path,method="GET",body){
     catch(e){if(e.status>=400&&e.status<500)logout();throw e}
   }
   const r=await fetch(`${BASE}/rest/v1/${path}`,{method,body:body?JSON.stringify(body):undefined,
-    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:/^(report|block|feedback)\b/.test(path)?"return=minimal":/^(profile|review|post)\b/.test(path)?"return=representation":"resolution=merge-duplicates,return=representation"}});
+    headers:{apikey:KEY,...(session.guest?{}:{Authorization:`Bearer ${session.access}`}),"Content-Type":"application/json",Prefer:/^(report|block|feedback|liked)\b/.test(path)?"return=minimal":/^(profile|review|post)\b/.test(path)?"return=representation":"resolution=merge-duplicates,return=representation"}});
   const t=await r.text();
   if(!r.ok)throw new Error(`資料庫錯誤 ${r.status}：${t.slice(0,150)}`);
   return t?JSON.parse(t):[];
@@ -442,7 +443,7 @@ const title=g=>g.info?.name_zh||g.name;
 const isNs2=g=>g.info?.ns2||g.info?.platform==="BEE"||g.info?.hard==="05_BEE"||/switch ?2/i.test(g.name)||[...(data.popular?.switch2||[]),...(data.popular?.hk?.switch2||[])].some(x=>x.nsuid===g.jp_nsuid);
 const platform=g=>isNs2(g)?"Nintendo Switch 2":"Nintendo Switch";
 const img=(src,cls="art")=>src&&/^https:\/\//.test(src)?`<img class="${cls}" src="${esc(src)}" alt="" loading="lazy">`:`<div class="ph"></div>`;
-const badge=on=>on?`<img class="ns2" src="switch2.png" alt="Switch 2">`:"";
+const badge=on=>on?`<span class="ns2" aria-label="Switch 2">NS2</span>`:"";
 const cover=(src,ns2)=>`<div class="cover">${img(src)}${badge(ns2)}</div>`;
 const art=g=>g.info?.cover||g.info?.screenshots?.[0];
 const heart=g=>`<button class="heart ${data.fav.has(g.jp_nsuid)?"on":""}" data-act="fav" data-id="${esc(g.jp_nsuid)}" aria-label="喜愛" aria-pressed="${data.fav.has(g.jp_nsuid)}">${data.fav.has(g.jp_nsuid)?"♥":"♡"}</button>`;
@@ -804,6 +805,7 @@ const views={
     const s=data.set, opt=(v,l,cur)=>`<option value="${v}" ${v===cur?"selected":""}>${l}</option>`;
     return `<h1>設定</h1>${data.isAdmin?`<a class="card between admincard" href="#/admin"><b>🛠 管理後台</b><span class="muted">${pending()?`<b>${pending()} 則待處理</b>`:"沒有待處理的項目"} ›</span></a>`:""}${session.guest?'<div class="card col"><b>訪客模式</b><span class="muted">記錄只存在這台裝置。登入後可以換裝置也看得到。</span><button class="primary" data-act="logout">改用 Google 登入</button></div>':`<div class="card between"><span class="grow">${esc(session.email)}</span><button data-act="logout">登出</button></div>
     <form id="nickform" class="card col"><label>暱稱（評價和留言顯示的名字）<input name="nickname" data-draft="nickname" value="${esc(draft("nickname",data.profile?.nickname||""))}" minlength="2" maxlength="16" required></label>${agreeBox("set")}<button>儲存暱稱</button></form>`}
+    ${uid()?`<h2>我的記錄</h2><div class="card col"><a class="link" href="#/mine/review">查看我的評分 ›</a><a class="link" href="#/mine/talk">查看我的討論 ›</a></div>`:""}
     <label>外觀<select data-set="theme">${opt("dark","深色",s.theme)}${opt("light","淺色",s.theme)}</select></label>
     <label>顯示幣別<select data-set="currency">${[["TWD","TWD 新台幣"],["JPY","JPY 日圓"],["HKD","HKD 港幣"],["USD","USD 美元"]].map(([v,l])=>opt(v,l,s.currency)).join("")}</select></label>
     <label>我的所在地（換算特價截止時間）<select data-set="home">${Object.entries(NAMES).map(([v,l])=>opt(v,l,s.home)).join("")}</select></label>
@@ -832,6 +834,21 @@ const views={
     <h2>停權名單</h2>${a.banned.map(u=>`<div class="card between"><span class="grow">${esc(u.nickname)}</span>${btn("unban",u.user_id,"解除停權")}</div>`).join("")||'<div class="card muted">沒有人被停權</div>'}
     <h2>不允許的字詞</h2><form id="wordform" class="card row"><input name="word" minlength="2" maxlength="30" placeholder="新增字詞（至少 2 個字）" aria-label="新增字詞" required><button style="flex:none">新增</button></form>
     <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+actionsCard(a)+usageCard(a);
+  },
+  mine(kind){
+    kind=kind==="talk"?"talk":"review";
+    const head=`<button data-act="back" style="align-self:flex-start">‹ 返回</button><h1>${kind==="review"?"我的評分":"我的討論"}</h1>`;
+    if(!uid())return head+'<div class="card muted">登入後才能查看</div>';
+    const got=loadMine(kind);
+    if(!got.rows)return head+`<div class="card muted">${got.failed?"讀取失敗，請返回後再試一次":"載入中…"}</div>`;
+    const groups=new Map(); // 同一款遊戲合成一張卡，最新的排前面
+    for(const r of got.rows){const g=findGame(r.game), key=g?.jp_nsuid||r.game, x=groups.get(key);
+      if(x)x.n++;else groups.set(key,{g,key,r,n:1})}
+    return head+`<div class="muted">共 ${groups.size} 款遊戲</div>`+([...groups.values()].map(({g,key,r,n})=>`<a class="card row" href="#/game/${esc(key)}/${kind}">${cover(g&&art(g),g&&isNs2(g))}<div class="grow">
+      <b class="clamp">${esc(g?title(g):"（找不到遊戲名稱）")}</b>
+      ${kind==="review"?`<div>${stars(r.stars)}</div>`:""}${r.body?`<div class="clamp">${esc(r.body)}</div>`:""}
+      <div class="muted">${stamp(kind==="review"?r.updated_at:r.created_at)}${kind==="talk"&&n>1?` · 共 ${n} 則`:""}</div></div></a>`).join("")
+      ||`<div class="card muted">${kind==="review"?"你還沒有評過分":"你還沒有發過留言"}</div>`);
   },
   developer(name){
     if(!data.dev[name]){
@@ -876,7 +893,7 @@ const views={
       return /zh_TW|繁/.test(s)?"繁中":/zh_CN|簡|简/.test(s)?"簡中":""}; // 台灣沿用香港資料
     const hero=art(g);
     return `<div class="between"><button data-act="back">‹ 返回</button><button data-act="share" data-id="${esc(id)}">${SHARE}分享</button></div>
-    <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<img class="ns2" src="switch2.png" alt="Switch 2" style="width:56px;top:10px;right:10px;padding:6px;border-radius:12px">':""}</div>
+    <div style="position:relative">${hero?`<img src="${esc(hero)}" alt="" style="width:100%;border-radius:16px;display:block">`:""}${isNs2(g)?'<span class="ns2" aria-label="Switch 2" style="top:10px;right:10px;font-size:15px;padding:4px 10px;border-radius:9px">NS2</span>':""}</div>
     <div><div class="headline">${ratingLine(g)}${isNew(g)?`<span class="tag low">${CARD_ICON}新發售</span>`:""}</div><h1>${esc(title(g))}</h1><div class="muted">${[platform(g),i.name_en&&i.name_en!==title(g)?esc(i.name_en):""].filter(Boolean).join(" · ")}</div></div>
     <div class="row three"><button class="grow" data-act="fav" data-id="${esc(id)}">${data.fav.has(id)?"♥ 已加入喜愛":"♡ 加入喜愛"}</button>${countBought(g)?`<button class="grow done" data-act="gotobuy">✓ 已購買${countBought(g)>1?` ×${countBought(g)}`:""}</button>`:`<button class="grow primary" data-act="buy" data-id="${esc(id)}">加入已購買</button>`}${targetButton(g)}</div>
     <h2>各國價格 <small class="muted" style="font-weight:400;margin-left:10px">購買前請務必再次確認金額</small></h2>
@@ -901,6 +918,10 @@ async function loadSocial(g){
     api(`review?select=id,user_id,stars,body,spoiler,bought,updated_at,profile(nickname)&game=in.(${list})&order=updated_at.desc&limit=1000`),
     api(`post?select=id,user_id,parent,body,spoiler,created_at,profile(nickname)&game=in.(${list})&order=created_at.desc&limit=1000`)]);
   const seen=new Set();
+  const [counts,mine]=await Promise.all([api("rpc/like_counts","POST",{games:socialIds(g)}).catch(()=>[]),
+    api("liked?select=kind,target").catch(()=>[])]);
+  for(const [kind,list] of [["review",reviews],["post",posts]])for(const x of list){
+    x.likes=Number(counts?.find(c=>c.kind===kind&&+c.target===+x.id)?.n||0);x.liked=!!mine?.some(c=>c.kind===kind&&+c.target===+x.id)}
   return {reviews:reviews.filter(r=>!seen.has(r.user_id)&&seen.add(r.user_id)),posts};
 }
 function social(g){ // 還沒讀到就回傳 null，讀完重畫
@@ -924,11 +945,23 @@ function ratingLine(g){
 }
 const who=x=>esc(x.profile?.nickname||"（無暱稱）");
 const day=t=>new Date(t).toLocaleDateString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit"});
+const stamp=t=>`${day(t)} ${new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",hourCycle:"h23"})}`;
+function loadMine(kind){ // 我發過的評價或留言，連同是哪款遊戲
+  const store=data, box=data.mine||={}, got=box[kind];
+  if(got&&!got.stale)return got;
+  const mark=box[kind]={...got,stale:false};
+  api(`${kind==="review"?"review?select=id,game,stars,body,updated_at":"post?select=id,game,parent,body,created_at"}&user_id=eq.${uid()}&order=${kind==="review"?"updated_at":"created_at"}.desc&limit=1000`)
+    .then(async rows=>{await ensure(rows.map(r=>r.game));mark.rows=rows;mark.failed=false})
+    .catch(()=>{mark.failed=true})
+    .then(()=>{if(store===data&&box[kind]===mark)render()});
+  return mark;
+}
 function bodyHtml(kind,x){
   if(!x.body)return "";
   return x.spoiler&&!ui.spoil.has(kind+x.id)?`<button class="spoil" data-act="spoil" data-v="${kind}${x.id}">含劇透，點一下顯示</button>`:`<p class="said">${esc(x.body)}</p>`;
 }
-const actions=(kind,x,extra="")=>`<div class="acts">${extra}${session.guest?"":x.user_id===uid()
+const likeButton=(kind,x)=>`${session.guest?"":`<button class="textbtn like ${x.liked?"on":""}" data-act="like" data-v="${kind}" data-id="${x.id}" aria-pressed="${!!x.liked}">${x.liked?"♥ 已讚":"♡ 讚"}</button>`}${x.likes?`<small class="muted likes">${x.likes} 個讚</small>`:""}`;
+const actions=(kind,x,extra="")=>`<div class="acts">${likeButton(kind,x)}${extra}${session.guest?"":x.user_id===uid()
   ?`<button class="textbtn" data-act="delsocial" data-v="${kind}" data-id="${x.id}">刪除</button>`
   :`<button class="textbtn" data-act="report" data-v="${kind}" data-id="${x.id}" data-u="${esc(x.user_id)}">檢舉／封鎖</button>`}</div>`;
 /* GitHub Actions：私人儲存庫每月 2,000 分鐘 */
@@ -1011,7 +1044,7 @@ function reviewTab(g){
   const gate=writeGate("評分"), mine=sc.reviews.find(r=>r.user_id===uid());
   const form=gate||(mine?"":reviewForm(g));
   const edit=r=>r.user_id===uid()&&!gate?`<button class="textbtn" data-act="editreview" data-id="${esc(g.jp_nsuid)}">編輯</button>`:"";
-  return form+(sc.reviews.filter(notBlocked).map(r=>`<div class="card col"><div class="between"><span class="grow"><b>${who(r)}</b> ${r.bought?'<span class="tag zh">已購買</span>':""}</span><span class="muted">${day(r.updated_at)}</span></div>
+  return form+(sc.reviews.filter(notBlocked).map(r=>`<div class="card col"><div class="between"><span class="grow"><b>${who(r)}</b> ${r.bought?'<span class="tag zh">已購買</span>':""}</span><span class="muted">${stamp(r.updated_at)}</span></div>
     <div>${stars(r.stars)}</div>${bodyHtml("review",r)}${actions("review",r,edit(r))}</div>`).join("")||'<div class="card muted">還沒有人評價</div>');
 }
 function postForm(g,parent){
@@ -1026,7 +1059,7 @@ function talkTab(g){
   const gate=writeGate("留言"), tops=sc.posts.filter(p=>!p.parent&&notBlocked(p));
   return (gate||postForm(g))+(tops.map(p=>{
     const replies=sc.posts.filter(r=>r.parent===p.id&&notBlocked(r)).reverse();
-    const line=x=>`<div class="between"><b class="grow">${who(x)}</b><span class="muted">${day(x.created_at)}</span></div>${bodyHtml("post",x)}`;
+    const line=x=>`<div class="between"><b class="grow">${who(x)}</b><span class="muted">${stamp(x.created_at)}</span></div>${bodyHtml("post",x)}`;
     return `<div class="card col">${line(p)}
       ${actions("post",p,gate?"":`<button class="textbtn" data-act="replyto" data-id="${p.id}">回覆</button>`)}
       ${replies.length?`<div class="replies">${replies.map(r=>`<div class="col">${line(r)}${actions("post",r)}</div>`).join("")}</div>`:""}
@@ -1217,11 +1250,12 @@ function render(){
   const [,page="home",arg="",sub=""]=location.hash.split("/");
   const route=page+"/"+arg+(page==="item"?"/"+sub:"");
   if(route!==lastRoute){const keep=page==="item"||(page==="game"&&lastRoute.startsWith("item/")); // 從追加內容返回時留在原頁籤
-    lastRoute=route;if(page==="game"){data.social?.clear();ui.reply=null;ui.spoil.clear()}if(page==="home"){ui.relN=30;ui.filter={};ui.panel=null}Object.assign(ui,{tab:sub==="buy"?"buy":keep?ui.tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
+    lastRoute=route;if(page==="game"){data.social?.clear();ui.reply=null;ui.spoil.clear()}if(page==="home"){ui.relN=30;ui.filter={};ui.panel=null}if(page==="mine"&&data.mine?.[arg])data.mine[arg].stale=true;ui.jump=page==="game"&&(sub==="review"||sub==="talk");Object.assign(ui,{tab:sub==="buy"||ui.jump?sub:keep?ui.tab:"info",open:"",allCountries:false,more:false});closeModal();scrollTo(0,0)}
   app.innerHTML=(views[page]||views.home)(decodeURIComponent(arg),sub);
   nav.hidden=false;
+  if(ui.jump&&$("#gametabs")){$("#gametabs").scrollIntoView();const g=findGame(arg);if(!g||!data.social?.get(g.jp_nsuid)?.loading)ui.jump=false}
   const sales=favSales().length;
-  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款特價中">${sales}</i>`:""}${k==="settings"&&data.isAdmin&&pending()?`<i class="count admin" aria-label="${pending()} 則待處理">${pending()}</i>`:""}</a>`).join("");
+  nav.innerHTML=[["home","首頁"],["favorites","喜愛"],["purchased","已購買"],["settings","設定"]].map(([k,l])=>`<a href="#/${k}" class="${page===k||(page==="mine"&&k==="settings")?"on":""}">${icon(NAV_ICONS[k])}<span>${l}</span>${k==="favorites"&&sales?`<i class="count" aria-label="${sales} 款特價中">${sales}</i>`:""}${k==="settings"&&data.isAdmin&&pending()?`<i class="count admin" aria-label="${pending()} 則待處理">${pending()}</i>`:""}</a>`).join("");
 }
 async function start(){
   if(!BASE)return render();
@@ -1263,6 +1297,15 @@ document.addEventListener("click",async ev=>{
       const ask={delete:"要刪除這則內容嗎？無法復原。",ban:"要停權這位使用者嗎？對方將不能再評價和留言。"}[v];
       if(ask&&!confirm(ask))return;
       await adminAct(v,el.dataset.arg,el.dataset.num);data.social.clear();
+    }
+    else if(act==="like"){
+      const x=[...data.social.values()].flatMap(sc=>sc[v==="review"?"reviews":"posts"]||[]).find(x=>String(x.id)===id);
+      if(!x||x.busy)return; x.busy=true;
+      try{
+        if(x.liked)await api(`liked?kind=eq.${v}&target=eq.${+id}`,"DELETE");
+        else await api("liked","POST",{kind:v,target:+id}).catch(e=>{if(!/23505/.test(e.message))throw e});
+        x.likes+=x.liked?-1:1;x.liked=!x.liked;
+      }finally{x.busy=false}
     }
     else if(act==="report")return openReport(v,id,el.dataset.u);
     else if(act==="block"){

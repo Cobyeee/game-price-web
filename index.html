@@ -1072,7 +1072,8 @@ const tabs={
     ${row("開發 / 發行商",i.publisher?`<a class="link" href="#/developer/${encodeURIComponent(i.publisher)}">${esc(i.publisher)} ›</a>`:"")}
     ${row("中文名稱",esc(i.name_zh))}${row("英文名稱",esc(i.name_en))}${row("日文名稱",esc(i.name_ja))}
     ${row("平台",platform(g))}
-    ${langRows}${row("遊玩人數",i.players?.length?esc(i.players.join("、"))+" 人":"")}</div>`;
+    ${langRows}${row("遊玩人數",i.players?.length?esc(i.players.join("、"))+" 人":"")}
+    ${row("體驗版<br><small>香港商店</small>",esc(i.demo))}</div>`;
   },
   media(i){const name=i.name_zh||i.name_ja||"";
     const videos=(i.videos||[]).filter(v=>/^[\w-]{11}$/.test(v)).map(v=>`<iframe src="https://www.youtube-nocookie.com/embed/${v}" title="預告片" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy" style="width:100%;aspect-ratio:16/9;border:0;border-radius:12px"></iframe>`).join("");

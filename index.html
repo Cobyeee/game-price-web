@@ -828,7 +828,7 @@ const views={
     if(!a)return head+`<div class="card muted">${data.fresh?"讀取失敗，請按重新整理":"載入中…"}</div>`;
     const btn=(op,arg,label,num="",cls="")=>`<button class="${cls}" data-act="adm" data-v="${op}" data-arg="${esc(arg)}" data-num="${num}">${label}</button>`;
     const fb=a.feedback||[];
-    return head+`<h2>意見回饋（${fb.length}）</h2>${fb.map(f=>`<div class="card col"><div class="between"><b class="grow">${esc(f.who||"（無暱稱）")}</b><span class="muted">${day(f.created_at)}</span></div><p class="said">${esc(f.body)}</p>
+    return head+(data.nso?.alert?`<h2>NSO 價格</h2><div class="card admincard">${esc(data.nso.alert)}</div>`:"")+`<h2>意見回饋（${fb.length}）</h2>${fb.map(f=>`<div class="card col"><div class="between"><b class="grow">${esc(f.who||"（無暱稱）")}</b><span class="muted">${day(f.created_at)}</span></div><p class="said">${esc(f.body)}</p>
       <div class="between"><span class="muted">${esc(f.email||"")}</span>${btn("delfeedback","","處理完，刪除",f.id)}</div></div>`).join("")||'<div class="card muted">目前沒有新意見</div>'}<h2>被檢舉的內容（${a.reports.length}）</h2>${a.reports.map(r=>`<div class="card col">
       <div class="between"><b class="grow">${esc(r.nickname)}${r.banned?' <span class="muted">（已停權）</span>':""}</b><span class="muted">${r.kind==="post"?"留言":"評價"} · ${day(r.latest)}</span></div>
       <p class="said">${esc(r.body)||'<span class="muted">（只有星星，沒有文字）</span>'}</p>
@@ -837,7 +837,7 @@ const views={
       <div class="row" style="flex-wrap:wrap">${btn("delete",r.kind,"刪除內容",r.target,"primary")}${btn("dismiss",r.kind,"忽略檢舉",r.target)}${r.banned?"":btn("ban",r.author,"停權此人")}</div></div>`).join("")||'<div class="card muted">目前沒有檢舉</div>'}
     <h2>停權名單</h2>${a.banned.map(u=>`<div class="card between"><span class="grow">${esc(u.nickname)}</span>${btn("unban",u.user_id,"解除停權")}</div>`).join("")||'<div class="card muted">沒有人被停權</div>'}
     <h2>不允許的字詞</h2><form id="wordform" class="card row"><input name="word" minlength="2" maxlength="30" placeholder="新增字詞（至少 2 個字）" aria-label="新增字詞" required><button style="flex:none">新增</button></form>
-    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+(data.nso?.alert?`<h2>NSO 價格</h2><div class="card">${esc(data.nso.alert)}</div>`:"")+actionsCard(a)+usageCard(a);
+    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+actionsCard(a)+usageCard(a);
   },
   mine(kind){
     kind=kind==="talk"?"talk":"review";
@@ -1004,7 +1004,7 @@ async function adminAct(op,arg,num){
   await api("rpc/admin_act","POST",{op,arg,num:num?+num:null});
   data.adm=await api("rpc/admin_data","POST",{});
 }
-const pending=()=>data.adm?data.adm.reports.length+(data.adm.feedback?.length||0):data.adminTodo||0;
+const pending=()=>data.adm?data.adm.reports.length+(data.adm.feedback?.length||0)+(data.nso?.alert?1:0):data.adminTodo||0;
 const REASONS=["人身攻擊或仇恨言論","色情或暴力內容","廣告或詐騙","劇透沒有標示","這位使用者一再違規","其他"];
 const notBlocked=x=>!data.blocks?.some(b=>b.blocked===x.user_id);
 function openReport(kind,id,user){

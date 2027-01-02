@@ -309,7 +309,7 @@ function mountGoogle(){
 
 /* ---------- 上次的資料先存在手機，下次打開直接顯示 ---------- */
 function saveCache(){
-  const snapshot={email:session.email,games:data.games,prices:data.prices,popular:data.popular,releases:data.releases,
+  const snapshot={email:session.email,games:data.games,prices:data.prices,popular:data.popular,releases:data.releases,nso:data.nso,
     fav:[...data.fav],bought:data.bought,profile:data.profile,blocks:data.blocks,lowTop:data.lowTop,set:data.set,rates:data.rates,extra:[...data.extra].filter(([id])=>!data.fresh||!data.stale.has(id)),priced:[...data.priced],lowIds:data.lowIds,isAdmin:data.isAdmin,counts:data.counts,adminTodo:data.adm?pending():data.adminTodo};
   if(!save("cache",snapshot)){save("deals",null);save("cache",snapshot)}
 }
@@ -329,7 +329,7 @@ async function loadData(){
     loadProfile(),admin,
     admin.then(x=>x?api("rpc/admin_data","POST",{}).catch(()=>null):null),
     uid()?api("block?select=blocked,profile(nickname)").catch(()=>old?.blocks||[]):[],countMine()]);
-  data={counts:counts||old?.counts,adminTodo:old?.adminTodo,games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,
+  data={counts:counts||old?.counts,adminTodo:old?.adminTodo,games,prices:old?.prices||[],popular:popular.find(x=>x.id===1)?.data,releases:popular.find(x=>x.id===2)?.data,nso:popular.find(x=>x.id===3)?.data,
         fav:new Set(fav.map(f=>f.jp_nsuid)),bought,set:{...DEFAULTS,...settings[0]?.data},rates,
         extra:new Map(old?.extra),stale:new Set(old?.extra?.keys()),asked:new Set(),priced:new Set(),dev:{},profile,blocks,isAdmin,adm,social:new Map(),deals:old?.deals,lowTop:old?.lowTop};
   applyTheme(data.set.theme);
@@ -645,14 +645,14 @@ function spending(list){
       +section("依版本／商店",group(b=>isCard(b)?"實體 · "+(b.version||"未填版本"):"數位 · "+(NAMES[b.country]||b.country||"未填"))):""}
     <div class="muted">外幣以今天匯率換算${noPrice?`；${noPrice} 筆沒填金額，未計入`:""}${noRate?`；${noRate} 筆目前無法換算，未計入`:""}</div></div>`;
 }
-/* NSO 會員：價格很少變動，直接寫在這裡。台灣取自 2025/9 新聞報導，香港、日本取自官網 */
+/* NSO 會員：這裡是預設價格；每日更新程式每兩週查一次官網（nso.py），查到的會蓋掉這裡的 */
 const NSO_PLANS=[["個人 1 個月","p1"],["個人 3 個月","p3"],["個人 12 個月","p12"],["家庭 12 個月","f12"],["個人 12 個月＋擴充包","x12"],["家庭 12 個月＋擴充包","xf12"]];
 const NSO=[{c:"TW",cur:"TWD",url:"https://www.nintendo.com/tw/nintendo-switch-online/plan/index.html",price:{p1:79,p3:199,p12:599,f12:1179,x12:1279,xf12:2399}},
-  {c:"HK",cur:"HKD",url:"https://www.nintendo.com/hk/hardware/switch/onlineservice/pricing/",price:{p1:25,p3:65,p12:155,f12:295,xf12:575}},
+  {c:"HK",cur:"HKD",url:"https://www.nintendo.com/hk/nintendo-switch-online/plan/index.html",price:{p1:25,p3:65,p12:155,f12:295,x12:325,xf12:575}},
   {c:"JP",cur:"JPY",url:"https://www.nintendo.com/jp/nintendo-switch-online/plan/index.html",price:{p1:400,p3:1000,p12:3000,f12:5800,x12:5900,xf12:9900}}];
 function nsoBlock(){
   const rows=NSO_PLANS.map(([label,k])=>{
-    const offers=NSO.map(n=>{const v=n.price[k]; if(v==null)return `<div>${flag(n.c)} <span class="muted">—</span></div>`;
+    const offers=NSO.map(n=>{const v=data.nso?.price?.[n.c]?.[k]??n.price[k]; if(v==null)return `<div>${flag(n.c)} <span class="muted">—</span></div>`;
       const x=convert(v,n.cur);
       return `<div>${flag(n.c)} <span class="price">${x==null?money(v,n.cur):money(x,data.set.currency)}</span>${n.cur!==data.set.currency&&x!=null?`<div class="muted">${money(v,n.cur)}</div>`:""}</div>`}).join("");
     return `<div class="card nso"><b>${label}</b><div class="nso3">${offers}</div></div>`}).join("");
@@ -837,7 +837,7 @@ const views={
       <div class="row" style="flex-wrap:wrap">${btn("delete",r.kind,"刪除內容",r.target,"primary")}${btn("dismiss",r.kind,"忽略檢舉",r.target)}${r.banned?"":btn("ban",r.author,"停權此人")}</div></div>`).join("")||'<div class="card muted">目前沒有檢舉</div>'}
     <h2>停權名單</h2>${a.banned.map(u=>`<div class="card between"><span class="grow">${esc(u.nickname)}</span>${btn("unban",u.user_id,"解除停權")}</div>`).join("")||'<div class="card muted">沒有人被停權</div>'}
     <h2>不允許的字詞</h2><form id="wordform" class="card row"><input name="word" minlength="2" maxlength="30" placeholder="新增字詞（至少 2 個字）" aria-label="新增字詞" required><button style="flex:none">新增</button></form>
-    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+actionsCard(a)+usageCard(a);
+    <div class="card col">${a.words.map(w=>`<div class="between"><span class="grow">${esc(w)}</span><button class="textbtn" data-act="adm" data-v="delword" data-arg="${esc(w)}">移除</button></div>`).join("")||'<span class="muted">沒有字詞</span>'}</div>`+(data.nso?.alert?`<h2>NSO 價格</h2><div class="card">${esc(data.nso.alert)}</div>`:"")+actionsCard(a)+usageCard(a);
   },
   mine(kind){
     kind=kind==="talk"?"talk":"review";
@@ -1231,12 +1231,14 @@ const NAV_ICONS={
 let lastRoute="";
 const INFO={
   low:["什麼是「史低」？",["把你勾選的國家價格都換算成顯示幣別（用目前匯率）一起比較，現在的特價是本 App 記錄裡最低的，才標示「史低」。","記錄從本 App 開始收集價格算起，不代表遊戲上市以來的歷史最低價。","開始記錄時就已經在特價的遊戲，也會先標示史低；之後價格記錄越多，判斷越準。"]],
-  nso:["NSO 會員價格",["固定價格表（2026/12/30 查詢），訂閱前請以官網為準。",NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]}官網 ↗</a>`).join("、")]],
+  nso:["NSO 會員價格"],
   new:["台灣新上架",["台灣 eShop 近兩週新上架的軟體，每天更新一次。"]],
   hot:["熱門遊戲的資料來源",["日本熱門：日本 eShop 下載排行。","香港、台灣熱門：因技術問題，目前尚無法抓取。"]]};
+const nsoInfo=()=>[`價格最後查詢日期：${(data.nso?.checked||"2026-12-30").replace(/-/g,"/")}，每兩週自動查詢一次。訂閱前請以官網為準。`,
+  NSO.map(n=>`<a class="link" target="_blank" rel="noopener" href="${n.url}">${NAMES[n.c]}官網 ↗</a>`).join("、")];
 const infoBtn=key=>`<button class="info" data-act="info" data-v="${key}" aria-label="${INFO[key][0]}">?</button>`;
 function openInfo(key){
-  const [head,lines]=INFO[key], m=$("#modal");ui.buyId=null;
+  const head=INFO[key][0], lines=key==="nso"?nsoInfo():INFO[key][1], m=$("#modal");ui.buyId=null;
   m.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-label="${head}"><div class="between"><h2>${head}</h2><button class="x" data-act="closeinfo" aria-label="關閉">✕</button></div>${lines.map(l=>`<p>${l}</p>`).join("")}</div>`;
   m.hidden=false;
 }
